@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronRight, Sparkles, ArrowRight, ShieldCheck, Tractor, ShoppingBag, Eye, EyeOff, Phone, KeyRound, LogIn } from 'lucide-react';
+import { ChevronRight, Sparkles, ArrowRight, Tractor, ShoppingBag, Phone, KeyRound } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { UserRole } from '../../types';
 import logoImg from '../../assets/logo.jpg';
@@ -12,16 +12,6 @@ const MOCK_OTP = '123456';
 
 const roles = [
   {
-    role: 'super_admin' as UserRole,
-    label: 'Admin',
-    description: 'Full system control, finance & reporting',
-    icon: ShieldCheck,
-    gradient: 'from-emerald-500 to-emerald-700',
-    ring: 'ring-emerald-300',
-    avatar: '👨‍💼',
-    requiresPassword: true,
-  },
-  {
     role: 'farmer' as UserRole,
     label: 'Farmer',
     description: 'Manage crops, harvests & earnings',
@@ -29,7 +19,6 @@ const roles = [
     gradient: 'from-amber-400 to-orange-500',
     ring: 'ring-amber-300',
     avatar: '🧑‍🌾',
-    requiresPassword: false,
   },
   {
     role: 'customer' as UserRole,
@@ -39,23 +28,15 @@ const roles = [
     gradient: 'from-sky-400 to-blue-600',
     ring: 'ring-sky-300',
     avatar: '🛒',
-    requiresPassword: false,
   },
 ];
 
-type LoginMode = 'role' | 'admin_pass' | 'otp_phone' | 'otp_verify';
+type LoginMode = 'role' | 'otp_phone' | 'otp_verify';
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
-  const { authMode, hasProvisionedLocalAdmin, loginWithEmailPassword, provisionLocalAdminAccount, loginWithOtpDemoOrSupabase, switchDemoPortalRole } = useAuth();
+  const { loginWithOtpDemoOrSupabase, switchDemoPortalRole } = useAuth();
   const [selected, setSelected] = useState<UserRole | null>(null);
   const [mode, setMode] = useState<LoginMode>('role');
-
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminName, setAdminName] = useState('');
-  const [adminPass, setAdminPass] = useState('');
-  const [showPass, setShowPass] = useState(false);
-  const [adminError, setAdminError] = useState('');
-  const [loading, setLoading] = useState(false);
 
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -74,35 +55,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
 
   const handleRoleSelect = (role: UserRole) => {
     setSelected(role);
-    if (role === 'super_admin') {
-      setMode('admin_pass');
-    }
   };
 
   const handleQuickLogin = (role: UserRole) => {
-    if (role === 'super_admin' || role === 'operations_admin') {
-      setMode('admin_pass');
-      return;
-    }
-    switchDemoPortalRole(role);
+    switchDemoPortalRole(role as Exclude<UserRole, 'super_admin' | 'operations_admin'>);
     onLogin(role);
-  };
-
-  const handleAdminLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdminError('');
-    setLoading(true);
-    try {
-      const profile =
-        authMode === 'offline' && !hasProvisionedLocalAdmin
-          ? await provisionLocalAdminAccount({ email: adminEmail, name: adminName, password: adminPass })
-          : await loginWithEmailPassword(adminEmail, adminPass, 'admin');
-      onLogin(profile.role);
-    } catch (err) {
-      setAdminError(err instanceof Error ? err.message : 'Authentication failed');
-    } finally {
-      setLoading(false);
-    }
   };
 
   const handleSendOTP = () => {
@@ -124,90 +81,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
   };
 
   const selectedRole = roles.find(r => r.role === selected);
-  const isFirstOfflineProvision = authMode === 'offline' && !hasProvisionedLocalAdmin;
-
-  if (mode === 'admin_pass') {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#0b3524] via-[#104D35] to-[#1a7a4c] p-4 relative overflow-hidden">
-        <Blobs />
-        <div className="relative w-full max-w-[380px] flex flex-col gap-5">
-          <BrandHeader />
-          <div className="bg-white rounded-3xl shadow-2xl overflow-hidden">
-            <div className="bg-gradient-to-r from-[#104D35] to-[#1a7a4c] px-6 py-4 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
-                <ShieldCheck className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h2 className="text-white font-bold text-sm">
-                  {isFirstOfflineProvision ? 'Provision Authorized Admin' : 'Admin Login'}
-                </h2>
-                <p className="text-emerald-200 text-xs">Secure access — authorized account required</p>
-              </div>
-            </div>
-            <form onSubmit={handleAdminLogin} className="p-5 space-y-4">
-              {isFirstOfflineProvision && (
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Administrator Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={adminName}
-                    onChange={e => setAdminName(e.target.value)}
-                    placeholder="Full name"
-                    className="w-full text-sm rounded-xl border border-gray-200 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#176B45]"
-                  />
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Admin Email</label>
-                <input
-                  type="email"
-                  required
-                  autoFocus
-                  value={adminEmail}
-                  onChange={e => { setAdminEmail(e.target.value); setAdminError(''); }}
-                  placeholder="admin@purekrishi.org"
-                  className="w-full text-sm rounded-xl border border-gray-200 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#176B45]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Passphrase</label>
-                <div className="relative">
-                  <input
-                    type={showPass ? 'text' : 'password'}
-                    required
-                    value={adminPass}
-                    onChange={e => { setAdminPass(e.target.value); setAdminError(''); }}
-                    placeholder={isFirstOfflineProvision ? 'Min 8 characters' : 'Admin passphrase'}
-                    className="w-full text-sm rounded-xl border border-gray-200 px-3 py-2.5 pr-10 focus:outline-none focus:ring-2 focus:ring-[#176B45]"
-                  />
-                  <button type="button" onClick={() => setShowPass(!showPass)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
-                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-              {adminError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">{adminError}</div>
-              )}
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-2xl font-bold text-sm bg-gradient-to-r from-emerald-500 to-emerald-700 text-white shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2"
-              >
-                <LogIn className="w-4 h-4" />
-                {loading ? 'Authenticating...' : isFirstOfflineProvision ? 'Provision & Enter Admin' : 'Login as Admin'}
-              </button>
-              <button type="button" onClick={() => { setMode('role'); setSelected(null); setAdminError(''); }}
-                className="w-full text-xs text-gray-400 hover:text-gray-600 py-1">
-                ← Back to role selection
-              </button>
-            </form>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (mode === 'otp_verify') {
     return (
@@ -326,11 +199,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
                     <p className={`font-bold text-sm leading-none ${isActive ? 'text-white' : 'text-gray-800'}`}>{r.label}</p>
                     <p className={`text-[11px] mt-0.5 leading-snug ${isActive ? 'text-white/80' : 'text-gray-400'}`}>{r.description}</p>
                   </div>
-                  {r.requiresPassword && (
-                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${isActive ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-700 border border-amber-200'}`}>
-                      🔒 SECURE
-                    </span>
-                  )}
                   <ChevronRight className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-gray-300'}`} />
                 </button>
               );

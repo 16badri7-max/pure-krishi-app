@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Phone, Mail, UserPlus, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Phone, Mail, UserPlus, CheckCircle2, LogOut } from 'lucide-react';
 import { RequireRole } from '../lib/guards';
 import { useAuth } from '../lib/auth';
 import { Header } from '../components/common/Header';
@@ -9,7 +9,8 @@ import { AIAssistantModal } from '../components/ai/AIAssistantModal';
 import logoImg from '../assets/logo.jpg';
 
 const FarmerAuthScreen: React.FC = () => {
-  const { loginWithEmailPassword, registerPublicAccount, loginWithOtpDemoOrSupabase } = useAuth();
+  const navigate = useNavigate();
+  const { loginWithEmailPassword, registerPublicAccount, loginWithOtpDemoOrSupabase, logout } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'phone'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -85,9 +86,17 @@ const FarmerAuthScreen: React.FC = () => {
               <p className="text-[11px] text-amber-100">Grow • Submit Products • Earn Direct</p>
             </div>
           </div>
-          <Link to="/" className="p-2 rounded-xl bg-white/15 hover:bg-white/25" title="Back">
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => { void logout(); navigate('/'); }}
+              className="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1"
+              title="Logout / Change Role"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Logout</span>
+            </button>
+          </div>
         </div>
 
         <div className="p-6 space-y-4 text-xs">

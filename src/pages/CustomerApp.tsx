@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { LogIn, UserPlus, LogOut, ShieldCheck, ShoppingBag, ArrowLeft } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { LogIn, UserPlus, LogOut, ShoppingBag, ArrowLeft } from 'lucide-react';
 import { CustomerMarketplace } from '../components/marketplace/CustomerMarketplace';
 import { useAuth } from '../lib/auth';
 import { centralApi } from '../lib/centralApi';
@@ -80,15 +80,24 @@ export const CustomerApp: React.FC = () => {
 
   const cartCount = state.cart.reduce((s, i) => s + i.quantity, 0);
 
+  const handleLogout = async () => {
+    await logout();
+    navigate('/');
+  };
+
   return (
     <div className="min-h-screen bg-[#FAF8F0] text-[#17231C] flex flex-col">
       {/* Dedicated Customer Header */}
       <header className="sticky top-0 z-40 bg-gradient-to-r from-[#104D35] via-[#176B45] to-[#104D35] text-white shadow-lg">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Link to="/" className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20" title="Ecosystem Home">
+            <button
+              onClick={() => void handleLogout()}
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20"
+              title="Back to Role Selection"
+            >
               <ArrowLeft className="w-4 h-4" />
-            </Link>
+            </button>
             <div className="w-9 h-9 rounded-xl overflow-hidden border border-white/30">
               <img src={logoImg} alt="Pure Krishi" className="w-full h-full object-cover" />
             </div>
@@ -107,28 +116,30 @@ export const CustomerApp: React.FC = () => {
             {isAuthenticated && user ? (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold hidden sm:inline">Hi, {user.name}</span>
-                {(user.role === 'super_admin' || user.role === 'operations_admin') && (
-                  <button
-                    onClick={() => navigate('/admin')}
-                    className="px-2.5 py-1.5 bg-amber-400 text-stone-900 rounded-xl text-xs font-bold flex items-center gap-1"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" /> Admin
-                  </button>
-                )}
                 <button
-                  onClick={() => void logout()}
+                  onClick={() => void handleLogout()}
                   className="px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-semibold flex items-center gap-1"
                 >
-                  <LogOut className="w-3.5 h-3.5" /> Sign Out
+                  <LogOut className="w-3.5 h-3.5" /> Logout
                 </button>
               </div>
             ) : (
-              <button
-                onClick={() => setAuthModalOpen(true)}
-                className="px-3.5 py-1.5 bg-white text-[#104D35] hover:bg-emerald-50 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow"
-              >
-                <LogIn className="w-3.5 h-3.5" /> Sign In / Sign Up
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setAuthModalOpen(true)}
+                  className="px-3.5 py-1.5 bg-white text-[#104D35] hover:bg-emerald-50 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow"
+                >
+                  <LogIn className="w-3.5 h-3.5" /> Login
+                </button>
+                <button
+                  onClick={() => void handleLogout()}
+                  className="px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                  title="Logout / Switch Role"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Logout</span>
+                </button>
+              </div>
             )}
           </div>
         </div>

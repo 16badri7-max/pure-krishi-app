@@ -472,6 +472,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBackendToken(null);
     await signOutSupabase();
     commitSession(null);
+    try {
+      localStorage.removeItem('pk_onboarding');
+      window.dispatchEvent(new Event('pk-onboarding-reset'));
+    } catch {
+      // ignore
+    }
   };
 
   return (

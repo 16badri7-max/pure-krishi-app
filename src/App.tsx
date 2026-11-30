@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useStore } from './services/useStore';
 import { useAuth } from './lib/auth';
 import { Header } from './components/common/Header';
@@ -14,7 +14,6 @@ import { WarehousePortal } from './components/warehouse/WarehousePortal';
 import { DeliveryPortal } from './components/delivery/DeliveryPortal';
 import { CustomerMarketplace } from './components/marketplace/CustomerMarketplace';
 import { AIAssistantModal } from './components/ai/AIAssistantModal';
-import { LandingPage } from './pages/LandingPage';
 import { CustomerApp } from './pages/CustomerApp';
 import { AdminApp } from './pages/AdminApp';
 import { FarmerApp } from './pages/FarmerApp';
@@ -97,6 +96,9 @@ function LegacyRolePortal() {
 }
 
 export function App() {
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith('/admin');
+
   const [splashDone, setSplashDone] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem('pure_krishi_splash_seen') === '1';
@@ -116,7 +118,8 @@ export function App() {
   const [onboardingRole, setOnboardingRole] = useState<OnboardingRole | null>(() => {
     try {
       const saved = localStorage.getItem('pk_onboarding');
-      return saved ? JSON.parse(saved).role : null;
+      const parsedRole = saved ? JSON.parse(saved).role : null;
+      return parsedRole === 'farmer' || parsedRole === 'customer' ? parsedRole : null;
     } catch {
       return null;
     }
@@ -136,18 +139,29 @@ export function App() {
     setOnboardingDone(true);
   };
 
-  if (!splashDone) {
-    return <SplashScreen onDone={handleSplashDone} />;
+  useEffect(() => {
+    const handleReset = () => {
+      setOnboardingRole(null);
+      setOnboardingDone(false);
+    };
+    window.addEventListener('pk-onboarding-reset', handleReset);
+    return () => window.removeEventListener('pk-onboarding-reset', handleReset);
+  }, []);
+
+  // Dedicated Admin Portal route (/admin) bypasses public splash/onboarding
+  if (!isAdminRoute) {
+    if (!splashDone) {
+      return <SplashScreen onDone={handleSplashDone} />;
+    }
+
+    if (!onboardingDone) {
+      return <OnboardingScreen onDone={handleOnboardingDone} />;
+    }
   }
 
-  if (!onboardingDone) {
-    return <OnboardingScreen onDone={handleOnboardingDone} />;
-  }
-
-  // After onboarding, redirect directly to the user's portal
+  // After public onboarding, redirect directly to Customer or Farmer portal
   const getDefaultPath = () => {
     if (onboardingRole === 'farmer') return '/farmer';
-    if (onboardingRole === 'admin') return '/admin';
     return '/customer';
   };
 

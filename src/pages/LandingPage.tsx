@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingBag, Tractor, ShieldCheck, ArrowRight, Sparkles, Lock, Leaf } from 'lucide-react';
+import { ShoppingBag, Tractor, ArrowRight, Sparkles, Leaf } from 'lucide-react';
 import logoImg from '../assets/logo.jpg';
 import { useAuth } from '../lib/auth';
 
@@ -41,7 +41,7 @@ export const LandingPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
           {/* Customer Application */}
           <Link
             to="/customer"
@@ -84,34 +84,6 @@ export const LandingPage: React.FC = () => {
             </div>
             <div className="flex items-center justify-between pt-3 border-t border-gray-100 text-xs font-bold text-amber-700">
               <span>Open Farmer Portal (/farmer)</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </Link>
-
-          {/* Admin Application */}
-          <Link
-            to="/admin"
-            className="group bg-[#082519] text-white rounded-3xl p-6 shadow-2xl border border-emerald-400/30 hover:-translate-y-1 transition-all flex flex-col justify-between space-y-5"
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center">
-                  <ShieldCheck className="w-6 h-6" />
-                </div>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30 px-2.5 py-1 rounded-full">
-                  <Lock className="w-3 h-3" /> RESTRICTED
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Central Authority</span>
-                <h3 className="text-xl font-extrabold mt-0.5">Admin Application</h3>
-              </div>
-              <p className="text-xs text-emerald-100/75 leading-relaxed">
-                Central governance over live product publishing, pricing, farmer approvals, inventory, customer orders, warehouses, analytics, and audit logs.
-              </p>
-            </div>
-            <div className="flex items-center justify-between pt-3 border-t border-white/10 text-xs font-bold text-emerald-300">
-              <span>Admin Sign-In (/admin)</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
           </Link>

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { User, Phone, ChevronRight, Sprout, ShoppingBasket, ShieldCheck } from 'lucide-react';
+import { User, Phone, ChevronRight, Sprout, ShoppingBasket } from 'lucide-react';
 import logoImg from '../../assets/logo.jpg';
 
-export type OnboardingRole = 'customer' | 'farmer' | 'admin';
+export type OnboardingRole = 'customer' | 'farmer';
 
 interface OnboardingScreenProps {
   onDone: (data: { name: string; phone: string; role: OnboardingRole }) => void;
@@ -34,15 +34,6 @@ const roles: {
     gradient: 'from-emerald-400/20 to-green-600/10',
     border: 'border-emerald-400/40',
     glow: 'shadow-emerald-500/20',
-  },
-  {
-    key: 'admin',
-    label: 'Admin',
-    sub: 'Manage the platform',
-    icon: <ShieldCheck className="w-7 h-7" />,
-    gradient: 'from-blue-400/20 to-indigo-600/10',
-    border: 'border-blue-400/40',
-    glow: 'shadow-blue-500/20',
   },
 ];
 
@@ -154,24 +145,22 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onDone }) =>
           <label className="block text-emerald-300 text-xs font-semibold mb-2.5 uppercase tracking-wider">
             I am a...
           </label>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             {roles.map(r => (
               <button
                 key={r.key}
                 onClick={() => { setSelectedRole(r.key); setError(''); }}
-                className={`relative flex flex-col items-center gap-2 px-2 py-4 rounded-2xl border backdrop-blur-sm bg-gradient-to-b transition-all duration-200 ${r.gradient} ${r.border} ${
+                className={`relative flex flex-col items-center gap-2 px-3 py-4 rounded-2xl border backdrop-blur-sm bg-gradient-to-b transition-all duration-200 ${r.gradient} ${r.border} ${
                   selectedRole === r.key
                     ? `ring-2 ring-offset-1 ring-offset-transparent shadow-lg ${r.glow} scale-105 ${
-                        r.key === 'customer' ? 'ring-amber-400' :
-                        r.key === 'farmer'   ? 'ring-emerald-400' : 'ring-blue-400'
+                        r.key === 'customer' ? 'ring-amber-400' : 'ring-emerald-400'
                       }`
                     : 'hover:scale-102 opacity-70 hover:opacity-100'
                 }`}
               >
                 <div className={`${
                   selectedRole === r.key
-                    ? r.key === 'customer' ? 'text-amber-300' :
-                      r.key === 'farmer'   ? 'text-emerald-300' : 'text-blue-300'
+                    ? r.key === 'customer' ? 'text-amber-300' : 'text-emerald-300'
                     : 'text-white/50'
                 } transition-colors`}>
                   {r.icon}
@@ -181,7 +170,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onDone }) =>
                 }`}>
                   {r.label}
                 </span>
-                <span className={`text-[9px] leading-tight text-center ${
+                <span className={`text-[10px] leading-tight text-center ${
                   selectedRole === r.key ? 'text-white/70' : 'text-white/30'
                 }`}>
                   {r.sub}
@@ -190,8 +179,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onDone }) =>
                 {/* Selected tick */}
                 {selectedRole === r.key && (
                   <div className={`absolute top-2 right-2 w-4 h-4 rounded-full flex items-center justify-center ${
-                    r.key === 'customer' ? 'bg-amber-400' :
-                    r.key === 'farmer'   ? 'bg-emerald-400' : 'bg-blue-400'
+                    r.key === 'customer' ? 'bg-amber-400' : 'bg-emerald-400'
                   }`}>
                     <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
