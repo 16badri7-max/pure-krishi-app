@@ -5,6 +5,8 @@ import { useAuth } from './lib/auth';
 import { Header } from './components/common/Header';
 import { LoginScreen } from './components/common/LoginScreen';
 import { SplashScreen } from './components/common/SplashScreen';
+import { OnboardingScreen } from './components/common/OnboardingScreen';
+import type { OnboardingRole } from './components/common/OnboardingScreen';
 import { OperationsPortal } from './components/operations/OperationsPortal';
 import { BuyerPortal } from './components/buyer/BuyerPortal';
 import { ExpertPortal } from './components/expert/ExpertPortal';
@@ -103,6 +105,23 @@ export function App() {
     }
   });
 
+  const [onboardingDone, setOnboardingDone] = useState<boolean>(() => {
+    try {
+      return !!localStorage.getItem('pk_onboarding');
+    } catch {
+      return false;
+    }
+  });
+
+  const [onboardingRole, setOnboardingRole] = useState<OnboardingRole | null>(() => {
+    try {
+      const saved = localStorage.getItem('pk_onboarding');
+      return saved ? JSON.parse(saved).role : null;
+    } catch {
+      return null;
+    }
+  });
+
   const handleSplashDone = () => {
     try {
       sessionStorage.setItem('pure_krishi_splash_seen', '1');
@@ -112,18 +131,34 @@ export function App() {
     setSplashDone(true);
   };
 
+  const handleOnboardingDone = (data: { name: string; phone: string; role: OnboardingRole }) => {
+    setOnboardingRole(data.role);
+    setOnboardingDone(true);
+  };
+
   if (!splashDone) {
     return <SplashScreen onDone={handleSplashDone} />;
   }
 
+  if (!onboardingDone) {
+    return <OnboardingScreen onDone={handleOnboardingDone} />;
+  }
+
+  // After onboarding, redirect directly to the user's portal
+  const getDefaultPath = () => {
+    if (onboardingRole === 'farmer') return '/farmer';
+    if (onboardingRole === 'admin') return '/admin';
+    return '/customer';
+  };
+
   return (
     <Routes>
-      <Route path="/" element={<LandingPage />} />
+      <Route path="/" element={<Navigate to={getDefaultPath()} replace />} />
       <Route path="/customer/*" element={<CustomerApp />} />
       <Route path="/admin/*" element={<AdminApp />} />
       <Route path="/farmer/*" element={<FarmerApp />} />
       <Route path="/portal/*" element={<LegacyRolePortal />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<Navigate to={getDefaultPath()} replace />} />
     </Routes>
   );
 }
