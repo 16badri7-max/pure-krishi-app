@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useStore } from './services/useStore';
 import { useAuth } from './lib/auth';
 import { Header } from './components/common/Header';
@@ -15,7 +15,6 @@ import { DeliveryPortal } from './components/delivery/DeliveryPortal';
 import { CustomerMarketplace } from './components/marketplace/CustomerMarketplace';
 import { AIAssistantModal } from './components/ai/AIAssistantModal';
 import { CustomerApp } from './pages/CustomerApp';
-import { AdminApp } from './pages/AdminApp';
 import { FarmerApp } from './pages/FarmerApp';
 import { Bot, Sparkles } from 'lucide-react';
 import type { UserRole } from './types';
@@ -30,8 +29,7 @@ function LegacyRolePortal() {
     return (
       <LoginScreen
         onLogin={(loggedRole: UserRole) => {
-          if (loggedRole === 'super_admin' || loggedRole === 'operations_admin') navigate('/admin');
-          else if (loggedRole === 'farmer') navigate('/farmer');
+          if (loggedRole === 'farmer') navigate('/farmer');
           else if (loggedRole === 'customer') navigate('/customer');
         }}
       />
@@ -39,7 +37,6 @@ function LegacyRolePortal() {
   }
 
   const role = user.role || state.currentUser.role;
-  if (role === 'super_admin') return <Navigate to="/admin" replace />;
   if (role === 'farmer') return <Navigate to="/farmer" replace />;
   if (role === 'customer') return <Navigate to="/customer" replace />;
 
@@ -96,9 +93,6 @@ function LegacyRolePortal() {
 }
 
 export function App() {
-  const location = useLocation();
-  const isAdminRoute = location.pathname.startsWith('/admin');
-
   const [splashDone, setSplashDone] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem('pure_krishi_splash_seen') === '1';
@@ -148,15 +142,12 @@ export function App() {
     return () => window.removeEventListener('pk-onboarding-reset', handleReset);
   }, []);
 
-  // Dedicated Admin Portal route (/admin) bypasses public splash/onboarding
-  if (!isAdminRoute) {
-    if (!splashDone) {
-      return <SplashScreen onDone={handleSplashDone} />;
-    }
+  if (!splashDone) {
+    return <SplashScreen onDone={handleSplashDone} />;
+  }
 
-    if (!onboardingDone) {
-      return <OnboardingScreen onDone={handleOnboardingDone} />;
-    }
+  if (!onboardingDone) {
+    return <OnboardingScreen onDone={handleOnboardingDone} />;
   }
 
   // After public onboarding, redirect directly to Customer or Farmer portal
@@ -169,7 +160,6 @@ export function App() {
     <Routes>
       <Route path="/" element={<Navigate to={getDefaultPath()} replace />} />
       <Route path="/customer/*" element={<CustomerApp />} />
-      <Route path="/admin/*" element={<AdminApp />} />
       <Route path="/farmer/*" element={<FarmerApp />} />
       <Route path="/portal/*" element={<LegacyRolePortal />} />
       <Route path="*" element={<Navigate to={getDefaultPath()} replace />} />
