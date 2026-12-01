@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ShieldCheck, Eye, EyeOff, Leaf } from 'lucide-react';
+import { createClient } from '@supabase/supabase-js';
 import type { AdminUser } from '../App';
 
 interface Props { onLogin: (user: AdminUser) => void; }
@@ -16,29 +17,60 @@ export const AdminLogin: React.FC<Props> = ({ onLogin }) => {
     setLoading(true);
     setError('');
     try {
-      const apiUrl = ((import.meta as unknown) as { env?: Record<string, string> }).env?.VITE_API_URL || '';
-      if (!apiUrl) {
-        setError('Configure VITE_API_URL or use the main /admin portal with Supabase Auth.');
+      const env = ((import.meta as unknown) as { env?: Record<string, string> }).env || {};
+      const apiUrl = env.VITE_API_URL || '';
+      const supabaseUrl = env.VITE_SUPABASE_URL || '';
+      const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || '';
+      const cleanEmail = username.trim().toLowerCase();
+
+      if (apiUrl) {
+        const res = await fetch(`${apiUrl.replace(/\/$/, '')}/api/v1/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, password }),
+        });
+        if (!res.ok) {
+          setError('Invalid authorized administrator credentials');
+          setLoading(false);
+          return;
+        }
+        const data = await res.json();
+        if (data.user?.role !== 'super_admin' && data.user?.role !== 'operations_admin') {
+          setError('Access denied: Administrator privileges required');
+          setLoading(false);
+          return;
+        }
+        onLogin({ username: data.user.email, name: data.user.name || 'Admin', role: data.user.role });
         setLoading(false);
         return;
       }
-      const res = await fetch(`${apiUrl.replace(/\/$/, '')}/api/v1/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: username, password }),
-      });
-      if (!res.ok) {
-        setError('Invalid authorized administrator credentials');
+
+      if (supabaseUrl && supabaseAnonKey) {
+        const sb = createClient(supabaseUrl, supabaseAnonKey);
+        const { data, error: authErr } = await sb.auth.signInWithPassword({ email: cleanEmail, password });
+        if (authErr || !data.user) {
+          setError(authErr?.message || 'Invalid authorized administrator credentials');
+          setLoading(false);
+          return;
+        }
+        const { data: profile } = await sb
+          .from('profiles')
+          .select('name, role, status')
+          .eq('id', data.user.id)
+          .maybeSingle();
+
+        if (!profile || (profile.role !== 'super_admin' && profile.role !== 'operations_admin') || profile.status !== 'active') {
+          await sb.auth.signOut();
+          setError('Access denied: Only active authorized Admin accounts can sign in.');
+          setLoading(false);
+          return;
+        }
+        onLogin({ username: data.user.email || cleanEmail, name: profile.name || 'Admin', role: profile.role });
         setLoading(false);
         return;
       }
-      const data = await res.json();
-      if (data.user?.role !== 'super_admin' && data.user?.role !== 'operations_admin') {
-        setError('Access denied: Administrator privileges required');
-        setLoading(false);
-        return;
-      }
-      onLogin({ username: data.user.email, name: data.user.name || 'Admin', role: data.user.role });
+
+      setError('Configure VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY (or VITE_API_URL) in environment variables.');
     } catch {
       setError('Unable to reach authentication server');
     }
@@ -70,12 +102,12 @@ export const AdminLogin: React.FC<Props> = ({ onLogin }) => {
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-emerald-300 uppercase tracking-wider mb-1.5">Username</label>
+              <label className="block text-xs font-bold text-emerald-300 uppercase tracking-wider mb-1.5">Authorized Admin Email</label>
               <input
-                type="text"
+                type="email"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
-                placeholder="Enter admin username"
+                placeholder="admin@purekrishi.org"
                 className="w-full bg-white/10 border border-white/20 text-white placeholder-white/40 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                 required
               />
