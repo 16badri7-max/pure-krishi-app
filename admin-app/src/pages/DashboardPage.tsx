@@ -13,6 +13,9 @@ import {
   ArrowUpRight,
   MessageSquareWarning,
   Clock,
+  Warehouse,
+  Activity,
+  CreditCard,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -27,13 +30,15 @@ import {
 } from 'recharts';
 import { adminApi } from '../lib/adminApi';
 import { DataCard, FeedbackBanner, KpiCard, PageHeader, StatusBadge } from '../components/ui/Primitives';
-import type { CustomerOrder, FarmerProductSubmission, ProductRecord } from '../types/admin';
+import type { CustomerOrder, FarmerProductSubmission, PaymentRecord, ProductRecord } from '../types/admin';
 
 interface DashboardState {
   customersCount: number;
   activeCustomersCount: number;
   farmersCount: number;
   pendingFarmers: Array<Record<string, unknown>>;
+  warehousesCount: number;
+  totalWarehouseCapacityTonnes: number;
   products: ProductRecord[];
   orders: CustomerOrder[];
   b2bOrdersCount: number;
@@ -43,6 +48,16 @@ interface DashboardState {
   pendingExpertsCount: number;
   openComplaintsCount: number;
   totalPaymentsVolume: number;
+  recentTransactions: PaymentRecord[];
+  recentActivity: Array<{
+    id: string;
+    actorName: string;
+    actorRole: string;
+    action: string;
+    entityType: string;
+    entityId: string;
+    createdAt: string;
+  }>;
 }
 
 export const DashboardPage: React.FC = () => {
@@ -124,16 +139,16 @@ export const DashboardPage: React.FC = () => {
       {error && <FeedbackBanner feedback={{ type: 'error', message: error }} onDismiss={() => setError(null)} />}
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <KpiCard
-          label="Registered Customers"
+          label="Total Customers"
           value={data?.customersCount ?? '—'}
           hint={`${data?.activeCustomersCount ?? 0} active buyer profiles`}
           icon={<Users className="w-5 h-5" />}
           onClick={() => navigate('/customers')}
         />
         <KpiCard
-          label="Partner Farmers"
+          label="Total Farmers"
           value={data?.farmersCount ?? '—'}
           hint={`${data?.pendingFarmers.length ?? 0} awaiting verification`}
           icon={<Tractor className="w-5 h-5" />}
@@ -141,38 +156,46 @@ export const DashboardPage: React.FC = () => {
           onClick={() => navigate('/farmers')}
         />
         <KpiCard
-          label="Live Published SKUs"
-          value={publishedProducts.length}
-          hint={`${products.length} total catalogue items`}
+          label="Total Products"
+          value={products.length}
+          hint={`${publishedProducts.length} live published in marketplace`}
           icon={<PackageCheck className="w-5 h-5" />}
           accent="bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
           onClick={() => navigate('/products')}
         />
         <KpiCard
-          label="Gross Ecosystem Revenue"
-          value={`₹${totalRevenue.toLocaleString('en-IN')}`}
-          hint={`${orders.length} B2C • ${data?.b2bOrdersCount ?? 0} B2B orders`}
-          icon={<BadgeIndianRupee className="w-5 h-5" />}
-          onClick={() => navigate('/finance')}
-        />
-        <KpiCard
-          label="Pending Product Approvals"
-          value={pendingSubs.length}
-          hint={`${data?.pendingStockCount ?? 0} stock updates queued`}
-          icon={<Clock className="w-5 h-5" />}
-          accent="bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300"
-          onClick={() => navigate('/products')}
-        />
-        <KpiCard
-          label="Active Orders to Fulfil"
-          value={pendingOrders.length}
-          hint={`${orders.filter(o => o.status === 'Delivered').length} delivered`}
+          label="Total Orders"
+          value={orders.length + (data?.b2bOrdersCount ?? 0)}
+          hint={`${orders.length} B2C • ${data?.b2bOrdersCount ?? 0} B2B purchase orders`}
           icon={<ShoppingCart className="w-5 h-5" />}
           accent="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
           onClick={() => navigate('/orders')}
         />
         <KpiCard
-          label="Low Stock Alerts"
+          label="Total Revenue"
+          value={`₹${totalRevenue.toLocaleString('en-IN')}`}
+          hint={`₹${(data?.totalPaymentsVolume ?? 0).toLocaleString('en-IN')} recorded in payments ledger`}
+          icon={<BadgeIndianRupee className="w-5 h-5" />}
+          onClick={() => navigate('/finance')}
+        />
+        <KpiCard
+          label="Active Warehouses"
+          value={data?.warehousesCount ?? 0}
+          hint={`${(data?.totalWarehouseCapacityTonnes ?? 0).toLocaleString('en-IN')} MT storage capacity`}
+          icon={<Warehouse className="w-5 h-5" />}
+          accent="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+          onClick={() => navigate('/warehouses')}
+        />
+        <KpiCard
+          label="Pending Orders"
+          value={pendingOrders.length}
+          hint={`${pendingSubs.length} product approvals • ${data?.pendingStockCount ?? 0} stock queued`}
+          icon={<Clock className="w-5 h-5" />}
+          accent="bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300"
+          onClick={() => navigate('/orders')}
+        />
+        <KpiCard
+          label="Low-Stock Products"
           value={lowStockProducts.length}
           hint="Below threshold quantity"
           icon={<AlertTriangle className="w-5 h-5" />}
@@ -351,6 +374,109 @@ export const DashboardPage: React.FC = () => {
                   >
                     {ord.status}
                   </StatusBadge>
+                </div>
+              ))
+            )}
+          </div>
+        </DataCard>
+      </div>
+
+      {/* Recent Transactions & Platform Activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <DataCard
+          title="Recent Transactions"
+          subtitle="Live payment ledger entries from PostgreSQL"
+          headerRight={
+            <button
+              onClick={() => navigate('/finance')}
+              className="text-xs font-bold text-[#176B45] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+            >
+              <span>Finance Ledger</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          }
+        >
+          <div className="divide-y divide-slate-100 dark:divide-emerald-950/60">
+            {(data?.recentTransactions || []).length === 0 ? (
+              <p className="p-6 text-center text-xs text-slate-400">No payment transactions recorded yet.</p>
+            ) : (
+              (data?.recentTransactions || []).slice(0, 6).map(tx => (
+                <div key={tx.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                      <CreditCard className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-white truncate">
+                        {tx.entityType} • {tx.paymentMethod || 'Digital'}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        {tx.transactionRef || tx.id.slice(0, 8)} • {new Date(tx.recordedAt).toLocaleDateString('en-IN')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      ₹{tx.amount.toLocaleString('en-IN')}
+                    </div>
+                    <StatusBadge
+                      tone={
+                        tx.status === 'Success'
+                          ? 'emerald'
+                          : tx.status === 'Refunded' || tx.status === 'Failed'
+                          ? 'rose'
+                          : 'amber'
+                      }
+                    >
+                      {tx.status}
+                    </StatusBadge>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </DataCard>
+
+        <DataCard
+          title="Platform Activity"
+          subtitle="Immutable admin & system audit trail"
+          headerRight={
+            <button
+              onClick={() => navigate('/audit-logs')}
+              className="text-xs font-bold text-[#176B45] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+            >
+              <span>Full Audit Log</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          }
+        >
+          <div className="divide-y divide-slate-100 dark:divide-emerald-950/60">
+            {(data?.recentActivity || []).length === 0 ? (
+              <p className="p-6 text-center text-xs text-slate-400">No platform activity logs recorded yet.</p>
+            ) : (
+              (data?.recentActivity || []).slice(0, 6).map(act => (
+                <div key={act.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-emerald-950/40 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                      <Activity className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-white truncate">
+                        {act.action.replace(/_/g, ' ')}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        {act.actorName} ({act.actorRole}) • {act.entityType}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400 shrink-0">
+                    {new Date(act.createdAt).toLocaleString('en-IN', {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </div>
                 </div>
               ))
             )}

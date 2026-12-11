@@ -22,6 +22,7 @@ import type {
   InventoryMovement,
   PaymentRecord,
   PlatformSettingsMap,
+  ProductBatchRecord,
   ProductCategory,
   ProductRecord,
   PurchaseOrder,
@@ -191,6 +192,61 @@ function mapCustomerOrder(row: Record<string, unknown>): CustomerOrder {
 }
 
 export const adminApi = {
+  async checkSupabaseConnectivity(): Promise<{
+    connected: boolean;
+    latencyMs: number;
+    tablesReachable: string[];
+    missingMigrations: string[];
+    error?: string;
+  }> {
+    const start = performance.now();
+    if (!supabase) {
+      return {
+        connected: false,
+        latencyMs: 0,
+        tablesReachable: [],
+        missingMigrations: [],
+        error: 'Supabase environment variables are not configured.',
+      };
+    }
+
+    const coreTables = ['products', 'profiles', 'farmers', 'warehouses', 'customer_orders'];
+    const migrationTables = ['customer_feedback', 'role_permissions'];
+    const tablesReachable: string[] = [];
+    const missingMigrations: string[] = [];
+
+    try {
+      const checks = await Promise.all(
+        [...coreTables, ...migrationTables].map(async tbl => {
+          const { error } = await supabase!.from(tbl).select('id', { head: true, count: 'exact' });
+          return { tbl, error };
+        }),
+      );
+      for (const { tbl, error } of checks) {
+        if (!error) {
+          tablesReachable.push(tbl);
+        } else if (migrationTables.includes(tbl)) {
+          missingMigrations.push(tbl);
+        }
+      }
+      return {
+        connected: tablesReachable.length > 0,
+        latencyMs: Math.round(performance.now() - start),
+        tablesReachable,
+        missingMigrations,
+        error: tablesReachable.length === 0 ? checks[0]?.error?.message : undefined,
+      };
+    } catch (err) {
+      return {
+        connected: false,
+        latencyMs: Math.round(performance.now() - start),
+        tablesReachable,
+        missingMigrations,
+        error: err instanceof Error ? err.message : 'Unable to reach Supabase',
+      };
+    }
+  },
+
   // ── 1. DASHBOARD & ANALYTICS ───────────────────────────────────────────────
   async fetchDashboardBundle() {
     const sb = requireSupabase();
@@ -205,6 +261,8 @@ export const adminApi = {
       expertRes,
       feedbackRes,
       paymentsRes,
+      warehousesRes,
+      auditRes,
     ] = await Promise.all([
       sb.from('profiles').select('id, status').eq('role', 'customer'),
       sb.from('farmers').select('id, name, district, state, verification_status, account_status, created_at'),
@@ -215,7 +273,9 @@ export const adminApi = {
       sb.from('stock_submissions').select('*').order('created_at', { ascending: false }),
       sb.from('expert_reviews').select('*').order('created_at', { ascending: false }),
       sb.from('customer_feedback').select('*').order('created_at', { ascending: false }),
-      sb.from('payments').select('*').order('recorded_at', { ascending: false }),
+      sb.from('payments').select('*').order('recorded_at', { ascending: false }).limit(50),
+      sb.from('warehouses').select('id, name, city, capacity_tonnes, occupied_tonnes'),
+      sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(15),
     ]);
 
     const customers = customersRes.data || [];
@@ -228,12 +288,16 @@ export const adminApi = {
     const expertReviews = (expertRes.data || []) as Array<Record<string, unknown>>;
     const feedback = (feedbackRes.data || []) as Array<Record<string, unknown>>;
     const payments = (paymentsRes.data || []) as Array<Record<string, unknown>>;
+    const warehouses = (warehousesRes.data || []) as Array<Record<string, unknown>>;
+    const auditLogs = (auditRes.data || []) as Array<Record<string, unknown>>;
 
     return {
       customersCount: customers.length,
       activeCustomersCount: customers.filter(c => c.status === 'active').length,
       farmersCount: farmers.length,
       pendingFarmers: farmers.filter(f => f.verification_status === 'pending' || f.verification_status === 'under_review'),
+      warehousesCount: warehouses.length,
+      totalWarehouseCapacityTonnes: warehouses.reduce((s, w) => s + Number(w.capacity_tonnes || 0), 0),
       products,
       orders,
       b2bOrdersCount: b2bOrders.length,
@@ -243,8 +307,27 @@ export const adminApi = {
       pendingExpertsCount: expertReviews.filter(r => r.status !== 'Resolved').length,
       openComplaintsCount: feedback.filter(f => f.status === 'open' || f.status === 'in_progress').length,
       totalPaymentsVolume: payments
-        .filter(p => p.status === 'Success' && p.entity_type !== 'Farmer Disbursement')
+        .filter(p => p.status === 'Success' && p.entity_type !== 'Farmer Disbursement' && p.entity_type !== 'Customer Refund')
         .reduce((s, p) => s + Number(p.amount || 0), 0),
+      recentTransactions: payments.slice(0, 8).map(p => ({
+        id: String(p.id),
+        entityType: p.entity_type as PaymentRecord['entityType'],
+        entityId: String(p.entity_id),
+        amount: Number(p.amount ?? 0),
+        paymentMethod: String(p.payment_method),
+        status: p.status as PaymentRecord['status'],
+        transactionRef: String(p.transaction_ref),
+        recordedAt: String(p.recorded_at),
+      })),
+      recentActivity: auditLogs.map(a => ({
+        id: String(a.id),
+        actorName: a.actor_name ? String(a.actor_name) : 'System',
+        actorRole: a.actor_role ? String(a.actor_role) : 'system',
+        action: String(a.action),
+        entityType: String(a.entity_type),
+        entityId: String(a.entity_id),
+        createdAt: String(a.created_at),
+      })),
     };
   },
 
@@ -516,12 +599,20 @@ export const adminApi = {
     products: ProductRecord[];
     submissions: FarmerProductSubmission[];
     categories: ProductCategory[];
+    productBatches: ProductBatchRecord[];
+    qualityInspections: QualityInspection[];
+    harvestBatches: HarvestBatch[];
+    farmers: Array<{ id: string; name: string }>;
   }> {
     const sb = requireSupabase();
-    const [prodRes, subRes, catRes] = await Promise.all([
+    const [prodRes, subRes, catRes, batchRes, qcRes, hbRes, frmRes] = await Promise.all([
       sb.from('products').select('*').order('created_at', { ascending: false }),
       sb.from('farmer_product_submissions').select('*').order('created_at', { ascending: false }),
       sb.from('product_categories').select('*').order('display_order', { ascending: true }),
+      sb.from('product_batches').select('*, products(name), farmers(name)').order('created_at', { ascending: false }),
+      sb.from('quality_inspections').select('*').order('inspected_at', { ascending: false }),
+      sb.from('harvest_batches').select('*').order('created_at', { ascending: false }),
+      sb.from('farmers').select('id, name').order('name', { ascending: true }),
     ]);
 
     if (prodRes.error) throw new Error(prodRes.error.message);
@@ -539,7 +630,89 @@ export const adminApi = {
         displayOrder: Number(c.display_order ?? 0),
         isActive: c.is_active !== false,
       })),
+      productBatches: (batchRes.data || []).map((b: Record<string, unknown>) => {
+        const p = b.products as Record<string, unknown> | null;
+        const f = b.farmers as Record<string, unknown> | null;
+        return {
+          id: String(b.id),
+          productId: String(b.product_id),
+          productName: p?.name ? String(p.name) : undefined,
+          harvestBatchId: b.harvest_batch_id ? String(b.harvest_batch_id) : undefined,
+          farmerId: b.farmer_id ? String(b.farmer_id) : undefined,
+          farmerName: f?.name ? String(f.name) : undefined,
+          grade: String(b.grade || 'Grade A'),
+          packedQuantity: Number(b.packed_quantity ?? 0),
+          unitPrice: Number(b.unit_price ?? 0),
+          expiryDate: b.expiry_date ? String(b.expiry_date) : undefined,
+          createdAt: String(b.created_at),
+        };
+      }),
+      qualityInspections: (qcRes.data || []).map(i => ({
+        id: String(i.id),
+        harvestBatchId: String(i.harvest_batch_id),
+        inspectorId: i.inspector_id ? String(i.inspector_id) : undefined,
+        inspectedAt: String(i.inspected_at),
+        assignedGrade: String(i.assigned_grade),
+        brixSugarContent: i.brix_sugar_content != null ? Number(i.brix_sugar_content) : undefined,
+        moisturePercentage: i.moisture_percentage != null ? Number(i.moisture_percentage) : undefined,
+        visualDefectPercentage: Number(i.visual_defect_percentage ?? 0),
+        chemicalResidueStatus: String(i.chemical_residue_status),
+        observations: String(i.observations),
+        photos: Array.isArray(i.photos) ? i.photos : [],
+        status: i.status,
+      })),
+      harvestBatches: (hbRes.data || []).map(h => ({
+        id: String(h.id),
+        farmerId: String(h.farmer_id),
+        farmId: String(h.farm_id),
+        cropName: String(h.crop_name),
+        harvestDate: String(h.harvest_date),
+        harvestQuantity: Number(h.harvest_quantity ?? 0),
+        unit: String(h.unit || 'kg'),
+        expectedGrade: String(h.expected_grade),
+        storageRequirements: h.storage_requirements ? String(h.storage_requirements) : undefined,
+        photos: Array.isArray(h.photos) ? h.photos : [],
+        assignedWarehouseId: h.assigned_warehouse_id ? String(h.assigned_warehouse_id) : undefined,
+        status: h.status || 'Harvested',
+        createdAt: String(h.created_at),
+      })),
+      farmers: (frmRes.data || []).map(f => ({ id: String(f.id), name: String(f.name) })),
     };
+  },
+
+  async createProductBatch(input: {
+    productId: string;
+    harvestBatchId?: string;
+    farmerId?: string;
+    grade: string;
+    packedQuantity: number;
+    unitPrice: number;
+    expiryDate?: string;
+  }) {
+    const sb = requireSupabase();
+    const { data, error } = await sb
+      .from('product_batches')
+      .insert({
+        product_id: input.productId,
+        harvest_batch_id: input.harvestBatchId || null,
+        farmer_id: input.farmerId || null,
+        grade: input.grade,
+        packed_quantity: input.packedQuantity,
+        unit_price: input.unitPrice,
+        expiry_date: input.expiryDate || null,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    await writeAuditLog('ADMIN_PRODUCT_BATCH_CREATED', 'product_batches', String(data.id), null, input);
+  },
+
+  async deactivateProduct(productId: string) {
+    return this.updateProduct(productId, {
+      isActive: false,
+      isPublished: false,
+      approvalStatus: 'archived',
+    });
   },
 
   async reviewProductSubmission(
@@ -693,14 +866,16 @@ export const adminApi = {
     deliveries: DeliveryRecord[];
     warehouses: WarehouseRecord[];
     deliveryPartners: AdminUserProfile[];
+    payments: PaymentRecord[];
   }> {
     const sb = requireSupabase();
-    const [b2cRes, b2bRes, delRes, whRes, dpRes] = await Promise.all([
+    const [b2cRes, b2bRes, delRes, whRes, dpRes, payRes] = await Promise.all([
       sb.from('customer_orders').select('*, customer_order_items(*)').order('order_date', { ascending: false }),
       sb.from('purchase_orders').select('*, buyers(business_name, city)').order('created_at', { ascending: false }),
       sb.from('deliveries').select('*').order('created_at', { ascending: false }),
       sb.from('warehouses').select('*').order('name', { ascending: true }),
       sb.from('profiles').select('*').eq('role', 'delivery_partner').eq('status', 'active'),
+      sb.from('payments').select('*').order('recorded_at', { ascending: false }).limit(200),
     ]);
 
     if (b2cRes.error) throw new Error(b2cRes.error.message);
@@ -760,13 +935,46 @@ export const adminApi = {
       createdAt: String(p.created_at),
     }));
 
+    const payments: PaymentRecord[] = (payRes.data || []).map(p => ({
+      id: String(p.id),
+      entityType: p.entity_type,
+      entityId: String(p.entity_id),
+      amount: Number(p.amount ?? 0),
+      paymentMethod: String(p.payment_method),
+      status: p.status,
+      transactionRef: String(p.transaction_ref),
+      recordedAt: String(p.recorded_at),
+    }));
+
     return {
       customerOrders: (b2cRes.data || []).map(r => mapCustomerOrder(r as Record<string, unknown>)),
       purchaseOrders,
       deliveries,
       warehouses,
       deliveryPartners,
+      payments,
     };
+  },
+
+  async cancelAndRefundOrder(
+    orderId: string,
+    payload: { reason: string; issueRefund: boolean },
+    token: string | null,
+  ) {
+    const viaBackend = await callBackendJson(`/admin/orders/${orderId}/cancel-refund`, token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }).catch(() => null);
+    if (viaBackend) return viaBackend;
+
+    const sb = requireSupabase();
+    const { data, error } = await sb.rpc('admin_cancel_and_refund_order', {
+      p_order_id: orderId,
+      p_reason: payload.reason,
+      p_issue_refund: payload.issueRefund,
+    });
+    if (error) throw new Error(error.message);
+    return data;
   },
 
   async updateCustomerOrderStatus(
@@ -815,13 +1023,15 @@ export const adminApi = {
     inventory: WarehouseInventoryItem[];
     movements: InventoryMovement[];
     stockSubmissions: StockSubmission[];
+    fulfilmentOrders: CustomerOrder[];
   }> {
     const sb = requireSupabase();
-    const [whRes, invRes, movRes, stkRes] = await Promise.all([
+    const [whRes, invRes, movRes, stkRes, ordRes] = await Promise.all([
       sb.from('warehouses').select('*').order('created_at', { ascending: false }),
       sb.from('warehouse_inventory').select('*').order('last_updated', { ascending: false }),
       sb.from('inventory_movements').select('*').order('created_at', { ascending: false }).limit(100),
       sb.from('stock_submissions').select('*').order('created_at', { ascending: false }),
+      sb.from('customer_orders').select('*, customer_order_items(*)').order('order_date', { ascending: false }).limit(50),
     ]);
 
     if (whRes.error) throw new Error(whRes.error.message);
@@ -884,7 +1094,29 @@ export const adminApi = {
         reviewedAt: s.reviewed_at ? String(s.reviewed_at) : undefined,
         createdAt: String(s.created_at),
       })),
+      fulfilmentOrders: (ordRes.data || []).map(r => mapCustomerOrder(r as Record<string, unknown>)),
     };
+  },
+
+  async logInventoryMovement(input: {
+    warehouseId: string;
+    movementType: InventoryMovement['movementType'];
+    quantityKg: number;
+    batchId?: string;
+    referenceOrderId?: string;
+  }) {
+    const sb = requireSupabase();
+    const { data: sessionData } = await sb.auth.getSession();
+    const { error } = await sb.from('inventory_movements').insert({
+      warehouse_id: input.warehouseId,
+      movement_type: input.movementType,
+      quantity_kg: input.quantityKg,
+      batch_id: input.batchId || null,
+      reference_order_id: input.referenceOrderId || null,
+      created_by: sessionData.session?.user?.id || null,
+    });
+    if (error) throw new Error(error.message);
+    await writeAuditLog('ADMIN_STOCK_MOVEMENT_LOGGED', 'inventory_movements', input.warehouseId, null, input);
   },
 
   async createWarehouse(input: Omit<WarehouseRecord, 'id' | 'createdAt'>) {

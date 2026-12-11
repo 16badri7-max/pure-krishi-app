@@ -27,13 +27,20 @@ describe('Admin Cross-Portal Database Sync Workflows', () => {
     mockGetSession.mockResolvedValue({
       data: { session: { user: { id: 'admin-uuid-1' } } },
     });
+    const singleFn = vi.fn().mockResolvedValue({
+      data: { id: 'prod-1', name: 'Organic Tomatoes', is_published: true, is_active: true, approval_status: 'approved' },
+      error: null,
+    });
     const chain = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       maybeSingle: vi.fn().mockResolvedValue({ data: { name: 'Super Admin', role: 'super_admin', status: 'active' } }),
-      single: vi.fn().mockResolvedValue({ data: { id: 'prod-1', name: 'Organic Tomatoes', is_published: true, is_active: true, approval_status: 'approved' }, error: null }),
+      single: singleFn,
       update: vi.fn().mockReturnThis(),
-      insert: vi.fn().mockResolvedValue({ error: null }),
+      insert: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({ single: singleFn }),
+        error: null,
+      }),
     };
     mockFrom.mockReturnValue(chain);
     mockRpc.mockResolvedValue({ data: { ok: true }, error: null });
@@ -97,5 +104,56 @@ describe('Admin Cross-Portal Database Sync Workflows', () => {
       p_delivery_partner_id: 'dp-1',
       p_tracking_notes: 'Reefer truck en route',
     });
+  });
+
+  it('invokes admin_cancel_and_refund_order RPC for authorized cancellation and refund ledger sync', async () => {
+    await adminApi.cancelAndRefundOrder(
+      'ord-202',
+      { reason: 'Damaged crate in transit', issueRefund: true },
+      null,
+    );
+
+    expect(mockRpc).toHaveBeenCalledWith('admin_cancel_and_refund_order', {
+      p_order_id: 'ord-202',
+      p_reason: 'Damaged crate in transit',
+      p_issue_refund: true,
+    });
+  });
+
+  it('creates product batches linked to harvest lots and safely deactivates products without deletion', async () => {
+    await adminApi.createProductBatch({
+      productId: 'prod-1',
+      harvestBatchId: 'hb-1',
+      farmerId: 'farmer-1',
+      grade: 'Grade A',
+      packedQuantity: 100,
+      unitPrice: 55,
+      expiryDate: '2026-12-20',
+    });
+
+    expect(mockFrom).toHaveBeenCalledWith('product_batches');
+
+    await adminApi.deactivateProduct('prod-1');
+    const updateFn = mockFrom.mock.results.find(
+      (_, idx) => mockFrom.mock.calls[idx]?.[0] === 'products',
+    )?.value.update;
+    expect(updateFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        is_active: false,
+        is_published: false,
+        approval_status: 'archived',
+      }),
+    );
+  });
+
+  it('logs warehouse stock movements into inventory_movements table', async () => {
+    await adminApi.logInventoryMovement({
+      warehouseId: 'wh-1',
+      movementType: 'Inbound Harvest',
+      quantityKg: 250,
+      batchId: 'B-2026',
+    });
+
+    expect(mockFrom).toHaveBeenCalledWith('inventory_movements');
   });
 });

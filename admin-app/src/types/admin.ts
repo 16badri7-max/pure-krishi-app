@@ -198,6 +198,20 @@ export interface ProductRecord {
   updatedAt?: string;
 }
 
+export interface ProductBatchRecord {
+  id: string;
+  productId: string;
+  productName?: string;
+  harvestBatchId?: string;
+  farmerId?: string;
+  farmerName?: string;
+  grade: string;
+  packedQuantity: number;
+  unitPrice: number;
+  expiryDate?: string;
+  createdAt: string;
+}
+
 export interface FarmerProductSubmission {
   id: string;
   farmerId?: string;
@@ -392,11 +406,11 @@ export interface QualityInspection {
 
 export interface PaymentRecord {
   id: string;
-  entityType: 'Buyer Inbound' | 'Farmer Disbursement' | 'Customer Checkout';
+  entityType: 'Buyer Inbound' | 'Farmer Disbursement' | 'Customer Checkout' | 'Customer Refund';
   entityId: string;
   amount: number;
   paymentMethod: string;
-  status: 'Success' | 'Pending' | 'Failed';
+  status: 'Success' | 'Pending' | 'Failed' | 'Refunded';
   transactionRef: string;
   recordedAt: string;
 }

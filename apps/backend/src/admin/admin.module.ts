@@ -19,6 +19,15 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { SupabaseService } from '../supabase/supabase.service';
+import {
+  AdjustInventoryDto,
+  CancelRefundOrderDto,
+  CreateProductBatchDto,
+  UpdateCustomerStatusDto,
+  UpdateOrderStatusDto,
+  UpdateUserRoleDto,
+  VerifyFarmerDto,
+} from './admin.dto';
 
 const ALL_ADMIN_ROLES = [
   'super_admin',
@@ -285,7 +294,22 @@ export class AdminService {
     };
   }
 
-  async updateCustomerOrderStatus(id: string, body: any, actor: any) {
+  async updateCustomerOrderStatus(id: string, body: UpdateOrderStatusDto, actor: any) {
+    if (actor.role === 'warehouse_staff' && !['Confirmed', 'Packed'].includes(body.status)) {
+      throw new ForbiddenException('Warehouse staff can only update orders to Confirmed or Packed.');
+    }
+    if (
+      actor.role === 'delivery_partner' &&
+      !['Dispatched', 'Out for Delivery', 'Delivered'].includes(body.status)
+    ) {
+      throw new ForbiddenException(
+        'Delivery partners can only update orders to Dispatched, Out for Delivery, or Delivered.',
+      );
+    }
+    if (body.status === 'Cancelled' && !['super_admin', 'operations_admin'].includes(actor.role)) {
+      throw new ForbiddenException('Only Super Admin or Operations Admin can cancel orders.');
+    }
+
     const client = this.requireClient(actor.sbToken);
     const { data, error } = await client.rpc('admin_update_customer_order_status', {
       p_order_id: id,
@@ -296,6 +320,55 @@ export class AdminService {
       p_admin_id: actor.userId || null,
     });
     if (error) throw new BadRequestException(error.message);
+    return data;
+  }
+
+  async cancelAndRefundOrder(id: string, body: CancelRefundOrderDto, actor: any) {
+    if (!['super_admin', 'operations_admin'].includes(actor.role)) {
+      throw new ForbiddenException('Only Super Admin or Operations Admin can cancel and refund orders.');
+    }
+    const client = this.requireClient(actor.sbToken);
+    const { data, error } = await client.rpc('admin_cancel_and_refund_order', {
+      p_order_id: id,
+      p_reason: body.reason,
+      p_issue_refund: body.issueRefund !== false,
+      p_admin_id: actor.userId || null,
+    });
+    if (error) throw new BadRequestException(error.message);
+    return data;
+  }
+
+  async listProductBatches(sbToken?: string) {
+    const client = this.requireClient(sbToken);
+    const { data, error } = await client
+      .from('product_batches')
+      .select('*, products(name), farmers(name)')
+      .order('created_at', { ascending: false });
+    if (error) throw new BadRequestException(error.message);
+    return data || [];
+  }
+
+  async createProductBatch(body: CreateProductBatchDto, actor: any) {
+    const client = this.requireClient(actor.sbToken);
+    const { data, error } = await client
+      .from('product_batches')
+      .insert({
+        product_id: body.productId,
+        harvest_batch_id: body.harvestBatchId || null,
+        farmer_id: body.farmerId || null,
+        grade: body.grade,
+        packed_quantity: body.packedQuantity,
+        unit_price: body.unitPrice,
+        expiry_date: body.expiryDate || null,
+      })
+      .select()
+      .single();
+    if (error) throw new BadRequestException(error.message);
+    await this.logAudit(actor.sbToken, actor, 'ADMIN_PRODUCT_BATCH_CREATED', 'product_batches', data.id, null, {
+      productId: body.productId,
+      grade: body.grade,
+      packedQuantity: body.packedQuantity,
+    });
     return data;
   }
 
@@ -618,10 +691,10 @@ export class AdminController {
   @Patch('customers/:id/status')
   updateCustomerStatus(
     @Param('id') id: string,
-    @Body('status') status: 'active' | 'pending' | 'suspended',
+    @Body() body: UpdateCustomerStatusDto,
     @Req() req: any,
   ) {
-    return this.adminService.updateCustomerStatus(id, status, req.user);
+    return this.adminService.updateCustomerStatus(id, body.status, req.user);
   }
 
   @Roles('super_admin', 'operations_admin')
@@ -644,7 +717,7 @@ export class AdminController {
 
   @Roles('super_admin', 'operations_admin', 'agricultural_expert', 'expert')
   @Post('farmers/:id/verify')
-  verifyFarmer(@Param('id') id: string, @Body() body: { decision: string; notes?: string }, @Req() req: any) {
+  verifyFarmer(@Param('id') id: string, @Body() body: VerifyFarmerDto, @Req() req: any) {
     return this.adminService.verifyFarmer(id, body, req.user);
   }
 
@@ -674,8 +747,26 @@ export class AdminController {
 
   @Roles('super_admin', 'operations_admin', 'warehouse_staff', 'delivery_partner')
   @Patch('orders/:id/status')
-  updateOrderStatus(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+  updateOrderStatus(@Param('id') id: string, @Body() body: UpdateOrderStatusDto, @Req() req: any) {
     return this.adminService.updateCustomerOrderStatus(id, body, req.user);
+  }
+
+  @Roles('super_admin', 'operations_admin')
+  @Post('orders/:id/cancel-refund')
+  cancelAndRefundOrder(@Param('id') id: string, @Body() body: CancelRefundOrderDto, @Req() req: any) {
+    return this.adminService.cancelAndRefundOrder(id, body, req.user);
+  }
+
+  @Roles('super_admin', 'operations_admin', 'warehouse_staff')
+  @Get('product-batches')
+  productBatches(@Req() req: any) {
+    return this.adminService.listProductBatches(req.user?.sbToken);
+  }
+
+  @Roles('super_admin', 'operations_admin')
+  @Post('product-batches')
+  createProductBatch(@Body() body: CreateProductBatchDto, @Req() req: any) {
+    return this.adminService.createProductBatch(body, req.user);
   }
 
   @Roles('super_admin', 'operations_admin', 'warehouse_staff', 'delivery_partner')
@@ -694,7 +785,7 @@ export class AdminController {
   @Patch('inventory/:id')
   adjustInventory(
     @Param('id') id: string,
-    @Body() body: { availableQuantityKg: number; reason?: string },
+    @Body() body: AdjustInventoryDto,
     @Req() req: any,
   ) {
     return this.adminService.adjustInventory(id, body, req.user);
@@ -758,7 +849,7 @@ export class AdminController {
   @Patch('users/:id/role')
   updateUserRole(
     @Param('id') id: string,
-    @Body() body: { role?: string; status?: string },
+    @Body() body: UpdateUserRoleDto,
     @Req() req: any,
   ) {
     return this.adminService.updateUserRoleAndStatus(id, body, req.user);

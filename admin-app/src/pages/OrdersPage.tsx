@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShoppingCart, Search, Truck, Building2, Eye } from 'lucide-react';
+import { ShoppingCart, Search, Truck, Building2, Eye, RotateCcw, Sprout, CreditCard } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 import { useAdminAuth } from '../lib/auth';
-import { canPerformAdminAction } from '../lib/rbac';
+import { canPerformAdminAction, normalizeAdminRole } from '../lib/rbac';
 import {
   AdminModal,
   DataCard,
@@ -16,6 +16,7 @@ import type {
   AdminUserProfile,
   CustomerOrder,
   DeliveryRecord,
+  PaymentRecord,
   PurchaseOrder,
   WarehouseRecord,
 } from '../types/admin';
@@ -44,14 +45,26 @@ const B2B_STATUSES = [
 
 export const OrdersPage: React.FC = () => {
   const { user, accessToken } = useAdminAuth();
+  const normalizedRole = normalizeAdminRole(user?.role);
   const canUpdateOrders = canPerformAdminAction(user?.role, 'update_orders');
+  const canCancelRefund = normalizedRole === 'super_admin' || normalizedRole === 'operations_admin';
 
-  const [tab, setTab] = useState<'b2c' | 'b2b' | 'deliveries'>('b2c');
+  const permittedB2CStatuses = useMemo<CustomerOrder['status'][]>(() => {
+    if (normalizedRole === 'warehouse_staff') return ['Confirmed', 'Packed'];
+    if (normalizedRole === 'delivery_partner') return ['Dispatched', 'Out for Delivery', 'Delivered'];
+    if (canCancelRefund) {
+      return ['Order Placed', 'Confirmed', 'Packed', 'Dispatched', 'Out for Delivery', 'Delivered'];
+    }
+    return [];
+  }, [normalizedRole, canCancelRefund]);
+
+  const [tab, setTab] = useState<'b2c' | 'farmer_orders' | 'b2b' | 'deliveries'>('b2c');
   const [customerOrders, setCustomerOrders] = useState<CustomerOrder[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [deliveryPartners, setDeliveryPartners] = useState<AdminUserProfile[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedOrder, setSelectedOrder] = useState<CustomerOrder | null>(null);
@@ -59,6 +72,9 @@ export const OrdersPage: React.FC = () => {
   const [warehouseId, setWarehouseId] = useState('');
   const [partnerId, setPartnerId] = useState('');
   const [trackingNotes, setTrackingNotes] = useState('');
+  const [cancelModalOrder, setCancelModalOrder] = useState<CustomerOrder | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [issueRefund, setIssueRefund] = useState(true);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -71,6 +87,7 @@ export const OrdersPage: React.FC = () => {
       setDeliveries(data.deliveries);
       setWarehouses(data.warehouses);
       setDeliveryPartners(data.deliveryPartners);
+      setPayments(data.payments || []);
     } catch (err) {
       setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to load orders' });
     } finally {
@@ -95,12 +112,52 @@ export const OrdersPage: React.FC = () => {
     });
   }, [customerOrders, search, statusFilter]);
 
+  const farmerLinkedOrders = useMemo(() => {
+    return customerOrders.filter(
+      o => Boolean(o.assignedFarmerId) || o.items.some(it => Boolean(it.farmerId || it.farmerName)),
+    );
+  }, [customerOrders]);
+
+  const selectedOrderPayments = useMemo(() => {
+    if (!selectedOrder) return [];
+    return payments.filter(p => p.entityId === selectedOrder.id);
+  }, [payments, selectedOrder]);
+
   const openManageOrder = (ord: CustomerOrder) => {
     setSelectedOrder(ord);
-    setNextStatus(ord.status);
+    setNextStatus(
+      permittedB2CStatuses.includes(ord.status) ? ord.status : permittedB2CStatuses[0] || ord.status,
+    );
     setWarehouseId(ord.warehouseId || warehouses[0]?.id || '');
     setPartnerId(ord.deliveryPartnerId || '');
     setTrackingNotes(ord.trackingNotes || '');
+  };
+
+  const handleCancelAndRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelModalOrder || !canCancelRefund || !cancelReason.trim()) return;
+    try {
+      await adminApi.cancelAndRefundOrder(
+        cancelModalOrder.id,
+        { reason: cancelReason.trim(), issueRefund },
+        accessToken,
+      );
+      setBanner({
+        type: 'success',
+        message: `Order ${cancelModalOrder.orderNumber || cancelModalOrder.id.slice(0, 8)} cancelled${
+          issueRefund ? ' and refund ledger entry recorded' : ''
+        }. Inventory stock restored.`,
+      });
+      setCancelModalOrder(null);
+      setSelectedOrder(null);
+      setCancelReason('');
+      await load();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Failed to cancel and refund order',
+      });
+    }
   };
 
   const handleUpdateOrder = async (e: React.FormEvent) => {
@@ -180,6 +237,7 @@ export const OrdersPage: React.FC = () => {
         {(
           [
             ['b2c', `Customer Orders (${customerOrders.length})`],
+            ['farmer_orders', `Farmer-Related Orders (${farmerLinkedOrders.length})`],
             ['b2b', `B2B Orders (${purchaseOrders.length})`],
             ['deliveries', `Fleet Deliveries (${deliveries.length})`],
           ] as const
@@ -290,16 +348,112 @@ export const OrdersPage: React.FC = () => {
                         </StatusBadge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => openManageOrder(ord)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176B45] text-white font-bold"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{canUpdateOrders ? 'Fulfil' : 'View'}</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => openManageOrder(ord)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176B45] text-white font-bold"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{canUpdateOrders ? 'Fulfil' : 'View'}</span>
+                          </button>
+                          {canCancelRefund && ord.status !== 'Cancelled' && ord.status !== 'Delivered' && (
+                            <button
+                              onClick={() => {
+                                setCancelReason('');
+                                setIssueRefund(ord.paymentStatus === 'Paid');
+                                setCancelModalOrder(ord);
+                              }}
+                              title="Cancel & Refund Order"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60 font-bold"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Cancel</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </DataCard>
+      )}
+
+      {tab === 'farmer_orders' && (
+        <DataCard
+          title="Farmer-Related Customer Orders"
+          subtitle="Orders containing produce sourced directly from verified partner farmers"
+        >
+          {farmerLinkedOrders.length === 0 ? (
+            <EmptyState
+              icon={<Sprout className="w-6 h-6" />}
+              title="No farmer-sourced orders found"
+              description="Customer orders linked to farmer-supplied SKUs will appear here for dispatch and payout reconciliation."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-[#0C1612] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3">Order</th>
+                    <th className="px-4 py-3">Source Farmer(s)</th>
+                    <th className="px-4 py-3">Produce Items</th>
+                    <th className="px-4 py-3">Value</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Inspect</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-emerald-950">
+                  {farmerLinkedOrders.map(ord => {
+                    const farmerNames = Array.from(
+                      new Set(ord.items.map(i => i.farmerName).filter(Boolean)),
+                    );
+                    return (
+                      <tr key={ord.id} className="hover:bg-slate-50/70 dark:hover:bg-emerald-950/20">
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-bold text-[#176B45] dark:text-emerald-400">
+                            {ord.orderNumber || ord.id.slice(0, 8)}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {ord.customerName} • {new Date(ord.orderDate).toLocaleDateString('en-IN')}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-800 dark:text-slate-200">
+                          {farmerNames.length > 0 ? farmerNames.join(', ') : ord.assignedFarmerId || 'Partner Farm'}
+                        </td>
+                        <td className="px-4 py-3">
+                          {ord.items.map(i => `${i.productName} ×${i.quantity}`).join(', ')}
+                        </td>
+                        <td className="px-4 py-3 font-extrabold">
+                          ₹{ord.totalAmount.toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge
+                            tone={
+                              ord.status === 'Delivered'
+                                ? 'emerald'
+                                : ord.status === 'Cancelled'
+                                ? 'rose'
+                                : 'sky'
+                            }
+                          >
+                            {ord.status}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => openManageOrder(ord)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176B45] text-white font-bold"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Manage</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -421,16 +575,46 @@ export const OrdersPage: React.FC = () => {
               </div>
             </div>
 
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#09120E] border border-slate-200 dark:border-emerald-900/50 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <CreditCard className="w-3.5 h-3.5 text-[#176B45]" />
+                  <span>Payment Telemetry ({selectedOrder.paymentMethod || 'UPI'} • {selectedOrder.paymentStatus || 'Pending'})</span>
+                </div>
+                <span className="text-[11px] text-slate-400">Current Status: {selectedOrder.status}</span>
+              </div>
+              {selectedOrderPayments.length === 0 ? (
+                <p className="text-[11px] text-slate-500">
+                  No separate ledger entries linked in payments table for this order ID.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  {selectedOrderPayments.map(p => (
+                    <div key={p.id} className="flex items-center justify-between text-[11px]">
+                      <span>
+                        {p.entityType} • {p.paymentMethod} ({p.transactionRef})
+                      </span>
+                      <span className="font-bold">
+                        ₹{p.amount.toLocaleString('en-IN')} • {p.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold mb-1">Fulfilment Status</label>
+                <label className="block font-bold mb-1">
+                  Permitted Fulfilment Status ({normalizedRole || 'staff'})
+                </label>
                 <select
-                  disabled={!canUpdateOrders}
+                  disabled={!canUpdateOrders || selectedOrder.status === 'Cancelled'}
                   value={nextStatus}
                   onChange={e => setNextStatus(e.target.value as CustomerOrder['status'])}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
                 >
-                  {B2C_STATUSES.map(st => (
+                  {permittedB2CStatuses.map(st => (
                     <option key={st} value={st}>
                       {st}
                     </option>
@@ -481,19 +665,87 @@ export const OrdersPage: React.FC = () => {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                {canCancelRefund &&
+                  selectedOrder.status !== 'Cancelled' &&
+                  selectedOrder.status !== 'Delivered' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelReason('');
+                        setIssueRefund(selectedOrder.paymentStatus === 'Paid');
+                        setCancelModalOrder(selectedOrder);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Cancel & Refund Order</span>
+                    </button>
+                  )}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                >
+                  Close
+                </button>
+                {canUpdateOrders && selectedOrder.status !== 'Cancelled' && (
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
+                    Save & Notify Customer
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
+        )}
+      </AdminModal>
+
+      {/* Cancel & Refund Workflow Modal */}
+      <AdminModal
+        isOpen={Boolean(cancelModalOrder)}
+        onClose={() => setCancelModalOrder(null)}
+        title={`Cancel & Refund: ${cancelModalOrder?.orderNumber || cancelModalOrder?.id.slice(0, 8) || ''}`}
+        subtitle="Authorized atomic cancellation restores product inventory and logs an audit entry."
+      >
+        {cancelModalOrder && (
+          <form onSubmit={handleCancelAndRefund} className="space-y-4 text-xs">
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200">
+              Total Order Value: <strong>₹{cancelModalOrder.totalAmount.toLocaleString('en-IN')}</strong> • Current
+              Payment Status: <strong>{cancelModalOrder.paymentStatus || 'Pending'}</strong>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Cancellation Reason *</label>
+              <textarea
+                required
+                rows={3}
+                value={cancelReason}
+                onChange={e => setCancelReason(e.target.value)}
+                placeholder="Document verified reason for cancellation / refund..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <label className="flex items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                checked={issueRefund}
+                onChange={e => setIssueRefund(e.target.checked)}
+              />
+              <span>Record customer refund entry in payments ledger (only if verified collected)</span>
+            </label>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedOrder(null)}
+                onClick={() => setCancelModalOrder(null)}
                 className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
               >
-                Close
+                Keep Order
               </button>
-              {canUpdateOrders && (
-                <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
-                  Save & Notify Customer
-                </button>
-              )}
+              <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold">
+                Confirm Cancellation
+              </button>
             </div>
           </form>
         )}

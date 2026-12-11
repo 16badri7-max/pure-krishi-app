@@ -23,6 +23,15 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
     })
   : null;
 
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
 export async function uploadAdminStorageAsset(
   file: File,
   folder: 'products' | 'avatars' | 'documents' | 'inspections',
@@ -30,7 +39,13 @@ export async function uploadAdminStorageAsset(
   if (!supabase) {
     throw new Error('Supabase storage is not configured.');
   }
-  const safeExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '');
+  if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+    throw new Error('Invalid file type. Only JPEG, PNG, WEBP, and GIF images are permitted.');
+  }
+  if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
+    throw new Error('File size must be between 1 byte and 5 MB.');
+  }
+  const safeExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
 
   const bucketsToTry = ['pure-krishi-assets', 'product-images', 'public'];

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, User, KeyRound, Save, Sun, Moon } from 'lucide-react';
+import { Settings, User, KeyRound, Save, Sun, Moon, Database, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction, ROLE_DISPLAY_NAMES } from '../lib/rbac';
@@ -29,6 +29,28 @@ export const SettingsPage: React.FC = () => {
   });
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [checkingDb, setCheckingDb] = useState(false);
+  const [dbDiagnostic, setDbDiagnostic] = useState<{
+    connected: boolean;
+    latencyMs: number;
+    tablesReachable: string[];
+    missingMigrations: string[];
+    error?: string;
+  } | null>(null);
+
+  const runConnectivityCheck = async () => {
+    setCheckingDb(true);
+    try {
+      const result = await adminApi.checkSupabaseConnectivity();
+      setDbDiagnostic(result);
+    } finally {
+      setCheckingDb(false);
+    }
+  };
+
+  useEffect(() => {
+    void runConnectivityCheck();
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -312,6 +334,90 @@ export const SettingsPage: React.FC = () => {
           </form>
         </DataCard>
       )}
+      {/* Supabase Connectivity & Schema Verification */}
+      <DataCard
+        title="Supabase Connection & Schema Verification"
+        subtitle="Verifies VITE_SUPABASE_URL, database reachability, core tables, and migration status"
+        headerRight={
+          <button
+            type="button"
+            onClick={() => void runConnectivityCheck()}
+            disabled={checkingDb}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#176B45] text-white text-xs font-bold"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingDb ? 'animate-spin' : ''}`} />
+            <span>Test Connection</span>
+          </button>
+        }
+      >
+        <div className="p-5 space-y-4 text-xs">
+          {!dbDiagnostic ? (
+            <div className="text-slate-400">Running Supabase diagnostic probe...</div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {dbDiagnostic.connected ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600" />
+                  )}
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    {dbDiagnostic.connected ? 'Supabase PostgreSQL Reachable' : 'Connection Blocked / Unreachable'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge tone={dbDiagnostic.connected ? 'emerald' : 'rose'}>
+                    {dbDiagnostic.connected ? `${dbDiagnostic.latencyMs} ms` : 'Offline / Error'}
+                  </StatusBadge>
+                  <Database className="w-4 h-4 text-slate-400" />
+                </div>
+              </div>
+
+              {dbDiagnostic.error && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300">
+                  {dbDiagnostic.error}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <div className="font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Reachable Tables ({dbDiagnostic.tablesReachable.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {dbDiagnostic.tablesReachable.length === 0 ? (
+                      <span className="text-slate-400">None verified</span>
+                    ) : (
+                      dbDiagnostic.tablesReachable.map(t => (
+                        <StatusBadge key={t} tone="emerald">
+                          {t}
+                        </StatusBadge>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Missing Migration Tables ({dbDiagnostic.missingMigrations.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {dbDiagnostic.missingMigrations.length === 0 ? (
+                      <StatusBadge tone="emerald">All probed schema tables present</StatusBadge>
+                    ) : (
+                      dbDiagnostic.missingMigrations.map(t => (
+                        <StatusBadge key={t} tone="amber">
+                          {t}
+                        </StatusBadge>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </DataCard>
     </div>
   );
 };

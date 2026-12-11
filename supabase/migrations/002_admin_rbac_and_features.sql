@@ -38,6 +38,15 @@ ALTER TABLE farms DROP CONSTRAINT IF EXISTS farms_verification_status_check;
 ALTER TABLE farms ADD CONSTRAINT farms_verification_status_check
   CHECK (verification_status IN ('Verified by Pure Krishi', 'Inspection Scheduled', 'Pending Verification', 'Rejected'));
 
+-- Allow refund status and entity type on payments for authorized cancellation/refund workflow
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_status_check;
+ALTER TABLE payments ADD CONSTRAINT payments_status_check
+  CHECK (status IN ('Success', 'Pending', 'Failed', 'Refunded'));
+
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_entity_type_check;
+ALTER TABLE payments ADD CONSTRAINT payments_entity_type_check
+  CHECK (entity_type IN ('Buyer Inbound', 'Farmer Disbursement', 'Customer Checkout', 'Customer Refund'));
+
 -- ---------------------------------------------------------------------------
 -- 3. ADDITIVE NOTIFICATION METADATA COLUMNS
 -- ---------------------------------------------------------------------------
@@ -1043,6 +1052,112 @@ BEGIN
   );
 
   RETURN jsonb_build_object('order_id', p_order_id, 'status', p_status);
+END;
+$$;
+
+-- New RPC: Secure Authorized Order Cancellation & Refund (restores stock atomically)
+CREATE OR REPLACE FUNCTION public.admin_cancel_and_refund_order(
+  p_order_id     UUID,
+  p_reason       TEXT,
+  p_issue_refund BOOLEAN DEFAULT TRUE,
+  p_admin_id     UUID    DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_is_service       BOOLEAN := current_setting('role', TRUE) IN ('service_role', 'postgres');
+  v_admin_id         UUID := CASE WHEN v_is_service THEN COALESCE(p_admin_id, (SELECT auth.uid())) ELSE (SELECT auth.uid()) END;
+  v_caller_role      TEXT := COALESCE(private.current_active_role(), 'super_admin');
+  v_order            RECORD;
+  v_item             RECORD;
+  v_next_pay_status  TEXT;
+  v_refund_recorded  BOOLEAN := FALSE;
+BEGIN
+  IF NOT v_is_service AND NOT private.is_admin_staff(ARRAY['super_admin', 'operations_admin']) THEN
+    RAISE EXCEPTION 'Forbidden: only Super Admin or Operations Admin can cancel and refund orders';
+  END IF;
+
+  SELECT * INTO v_order FROM customer_orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Order not found: %', p_order_id;
+  END IF;
+  IF v_order.status = 'Cancelled' THEN
+    RAISE EXCEPTION 'Order % is already cancelled', COALESCE(v_order.order_number, p_order_id::TEXT);
+  END IF;
+  IF v_order.status = 'Delivered' THEN
+    RAISE EXCEPTION 'Delivered orders cannot be cancelled directly via quick cancel';
+  END IF;
+
+  -- Restore product stock atomically for every item on the order
+  FOR v_item IN SELECT product_id, quantity FROM customer_order_items WHERE order_id = p_order_id LOOP
+    IF v_item.product_id IS NOT NULL THEN
+      UPDATE products
+      SET available_quantity = available_quantity + v_item.quantity,
+          updated_at = NOW()
+      WHERE id = v_item.product_id;
+    END IF;
+  END LOOP;
+
+  v_next_pay_status := CASE
+    WHEN p_issue_refund AND COALESCE(v_order.payment_status, 'Pending') = 'Paid' THEN 'Refunded'
+    ELSE COALESCE(v_order.payment_status, 'Pending')
+  END;
+
+  UPDATE customer_orders SET
+    status         = 'Cancelled',
+    payment_status = v_next_pay_status,
+    tracking_notes = COALESCE(NULLIF(TRIM(p_reason), ''), 'Cancelled by Administrator'),
+    updated_at     = NOW()
+  WHERE id = p_order_id;
+
+  IF p_issue_refund AND COALESCE(v_order.payment_status, 'Pending') = 'Paid' THEN
+    INSERT INTO payments (entity_type, entity_id, amount, payment_method, status, transaction_ref)
+    VALUES (
+      'Customer Refund',
+      p_order_id::TEXT,
+      v_order.total_amount,
+      UPPER(COALESCE(v_order.payment_method, 'UPI')),
+      'Refunded',
+      'RFD-' || COALESCE(v_order.order_number, substr(p_order_id::TEXT, 1, 8)) || '-' || substr(replace(uuid_generate_v4()::TEXT, '-', ''), 1, 4)
+    );
+    v_refund_recorded := TRUE;
+  END IF;
+
+  IF v_order.customer_id IS NOT NULL THEN
+    INSERT INTO notifications (recipient_id, recipient_role, type, title, message, link)
+    VALUES (
+      v_order.customer_id,
+      'customer',
+      'order',
+      'Order Cancelled: ' || COALESCE(v_order.order_number, p_order_id::TEXT),
+      CASE
+        WHEN v_refund_recorded THEN 'Your order was cancelled and a refund of INR ' || v_order.total_amount || ' has been initiated. Reason: ' || COALESCE(p_reason, 'Admin cancellation')
+        ELSE 'Your order was cancelled. Reason: ' || COALESCE(p_reason, 'Admin cancellation')
+      END,
+      '/customer'
+    );
+  END IF;
+
+  INSERT INTO audit_logs (user_id, actor_role, action, entity_type, entity_id, old_values, new_values)
+  VALUES (
+    v_admin_id,
+    v_caller_role,
+    'ADMIN_ORDER_CANCELLED_REFUNDED',
+    'customer_orders',
+    p_order_id::TEXT,
+    jsonb_build_object('status', v_order.status, 'payment_status', v_order.payment_status),
+    jsonb_build_object('status', 'Cancelled', 'payment_status', v_next_pay_status, 'reason', p_reason, 'refund_recorded', v_refund_recorded)
+  );
+
+  RETURN jsonb_build_object(
+    'order_id', p_order_id,
+    'status', 'Cancelled',
+    'payment_status', v_next_pay_status,
+    'refund_recorded', v_refund_recorded
+  );
 END;
 $$;
 

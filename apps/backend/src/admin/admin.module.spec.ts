@@ -90,4 +90,63 @@ describe('Pure Krishi Admin Server-Side RBAC & Service', () => {
 
     await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
+
+  it('enforces permitted order status transitions per admin role and restricts cancel-refund', async () => {
+    const rpcMock = jest.fn().mockResolvedValue({ data: { ok: true }, error: null });
+    const mockClient = { rpc: rpcMock };
+    const mockSupabaseService = {
+      getClientForUser: jest.fn().mockReturnValue(mockClient),
+    } as any;
+
+    const service = new AdminService(mockSupabaseService);
+
+    // Warehouse staff cannot mark order Delivered or Cancelled
+    await expect(
+      service.updateCustomerOrderStatus(
+        'ord-1',
+        { status: 'Delivered' as any },
+        { userId: 'wh-1', role: 'warehouse_staff', sbToken: 'tok' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Delivery partner cannot mark order Packed
+    await expect(
+      service.updateCustomerOrderStatus(
+        'ord-1',
+        { status: 'Packed' as any },
+        { userId: 'dp-1', role: 'delivery_partner', sbToken: 'tok' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Warehouse staff can mark order Packed
+    await service.updateCustomerOrderStatus(
+      'ord-1',
+      { status: 'Packed' as any, warehouseId: 'wh-uuid' },
+      { userId: 'wh-1', role: 'warehouse_staff', sbToken: 'tok' },
+    );
+    expect(rpcMock).toHaveBeenCalledWith(
+      'admin_update_customer_order_status',
+      expect.objectContaining({ p_order_id: 'ord-1', p_status: 'Packed' }),
+    );
+
+    // Warehouse staff cannot issue order cancellation/refunds
+    await expect(
+      service.cancelAndRefundOrder(
+        'ord-1',
+        { reason: 'Customer request', issueRefund: true },
+        { userId: 'wh-1', role: 'warehouse_staff', sbToken: 'tok' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Operations admin can cancel & refund via atomic DB RPC
+    await service.cancelAndRefundOrder(
+      'ord-1',
+      { reason: 'Spoiled crate', issueRefund: true },
+      { userId: 'ops-1', role: 'operations_admin', sbToken: 'tok' },
+    );
+    expect(rpcMock).toHaveBeenCalledWith(
+      'admin_cancel_and_refund_order',
+      expect.objectContaining({ p_order_id: 'ord-1', p_issue_refund: true }),
+    );
+  });
 });
