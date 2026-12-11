@@ -19,7 +19,7 @@ export class OrdersController {
     return this.ordersService.create(body, req.user);
   }
 
-  @Roles('super_admin', 'operations_admin')
+  @Roles('super_admin', 'operations_admin', 'warehouse_staff', 'delivery_partner')
   @Put(':id/status')
   updateStatus(@Param('id') id: string, @Body('status') status: string, @Req() req: any) {
     return this.ordersService.updateStatus(id, status, req.user.userId, req.user.sbToken);

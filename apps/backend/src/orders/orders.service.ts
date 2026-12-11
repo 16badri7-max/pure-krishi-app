@@ -14,14 +14,14 @@ export class OrdersService {
         .from('customer_orders')
         .select('*, customer_order_items(*)')
         .order('order_date', { ascending: false });
-      if (user.role !== 'super_admin' && user.role !== 'operations_admin') {
+      if (!['super_admin', 'operations_admin', 'warehouse_staff', 'delivery_partner'].includes(user.role)) {
         query = query.eq('customer_id', user.userId);
       }
       const { data, error } = await query;
       if (!error && data) return data;
     }
 
-    if (user.role === 'super_admin' || user.role === 'operations_admin') {
+    if (['super_admin', 'operations_admin', 'warehouse_staff', 'delivery_partner'].includes(user.role)) {
       return this.orders;
     }
     return this.orders.filter(o => o.customerId === user.userId);
