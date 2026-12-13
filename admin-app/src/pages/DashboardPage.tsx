@@ -16,6 +16,7 @@ import {
   Warehouse,
   Activity,
   CreditCard,
+  ThermometerSnowflake,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -29,6 +30,8 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { adminApi } from '../lib/adminApi';
+import { useAdminAuth } from '../lib/auth';
+import { hasModulePermission } from '../lib/rbac';
 import { DataCard, FeedbackBanner, KpiCard, PageHeader, StatusBadge } from '../components/ui/Primitives';
 import type { CustomerOrder, FarmerProductSubmission, PaymentRecord, ProductRecord } from '../types/admin';
 
@@ -62,6 +65,7 @@ interface DashboardState {
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAdminAuth();
   const [data, setData] = useState<DashboardState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -210,6 +214,171 @@ export const DashboardPage: React.FC = () => {
           accent="bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
           onClick={() => navigate('/experts')}
         />
+      </div>
+
+      {/* Divided Operational Domain Hubs */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        {hasModulePermission(user?.role, 'customers') && (
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#101C17] border border-slate-200/80 dark:border-emerald-900/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="p-2 rounded-xl bg-emerald-50 text-[#176B45] dark:bg-emerald-950/60 dark:text-emerald-300">
+                  <Users className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">Customer Hub</h3>
+                  <p className="text-[11px] text-slate-500">{data?.customersCount ?? 0} profiles • {orders.length} orders</p>
+                </div>
+              </div>
+              <button
+                onClick={() => navigate('/customers')}
+                className="text-xs font-bold text-[#176B45] dark:text-emerald-400 hover:underline inline-flex items-center gap-0.5"
+              >
+                Open <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ['Profiles', '/customers?tab=directory'],
+                ['Orders', '/customers?tab=orders'],
+                ['Payments', '/customers?tab=payments'],
+                ['Storefront', '/customers?tab=catalogue'],
+                ['Feedback', '/customers?tab=feedback'],
+              ].map(([label, to]) => (
+                <button
+                  key={to}
+                  onClick={() => navigate(to)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#09120E] border border-slate-200/70 dark:border-emerald-900/50 text-[11px] font-semibold hover:border-[#176B45]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {hasModulePermission(user?.role, 'farmers') && (
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#101C17] border border-slate-200/80 dark:border-emerald-900/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="p-2 rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                  <Tractor className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">Farmer Hub</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {data?.farmersCount ?? 0} growers • {data?.pendingFarmers.length ?? 0} KYC queued
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => navigate('/farmers')}
+                className="text-xs font-bold text-[#176B45] dark:text-emerald-400 hover:underline inline-flex items-center gap-0.5"
+              >
+                Open <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ['Farms', '/farmers?tab=directory'],
+                ['Verify KYC', '/farmers?tab=verification'],
+                ['Crops & Harvest', '/farmers?tab=crops'],
+                ['Submissions', '/farmers?tab=submissions'],
+                ['Orders & Payouts', '/farmers?tab=orders_payouts'],
+              ].map(([label, to]) => (
+                <button
+                  key={to}
+                  onClick={() => navigate(to)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#09120E] border border-slate-200/70 dark:border-emerald-900/50 text-[11px] font-semibold hover:border-[#176B45]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {hasModulePermission(user?.role, 'warehouses') && (
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#101C17] border border-slate-200/80 dark:border-emerald-900/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="p-2 rounded-xl bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300">
+                  <ThermometerSnowflake className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">Warehouse & Cold Storage</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {data?.warehousesCount ?? 0} hubs • {(data?.totalWarehouseCapacityTonnes ?? 0).toLocaleString('en-IN')} MT
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => navigate('/warehouses')}
+                className="text-xs font-bold text-[#176B45] dark:text-emerald-400 hover:underline inline-flex items-center gap-0.5"
+              >
+                Open <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ['All Hubs', '/warehouses?tab=all_hubs'],
+                ['Cold Storage', '/warehouses?tab=cold_storage'],
+                ['Ambient', '/warehouses?tab=ambient'],
+                ['Batches', '/warehouses?tab=inventory'],
+                ['Movements', '/warehouses?tab=movements'],
+              ].map(([label, to]) => (
+                <button
+                  key={to}
+                  onClick={() => navigate(to)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#09120E] border border-slate-200/70 dark:border-emerald-900/50 text-[11px] font-semibold hover:border-[#176B45]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {hasModulePermission(user?.role, 'finance') && (
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#101C17] border border-slate-200/80 dark:border-emerald-900/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="p-2 rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                  <BadgeIndianRupee className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">Financial Hub</h3>
+                  <p className="text-[11px] text-slate-500">
+                    ₹{(data?.totalPaymentsVolume ?? 0).toLocaleString('en-IN')} settled volume
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => navigate('/finance')}
+                className="text-xs font-bold text-[#176B45] dark:text-emerald-400 hover:underline inline-flex items-center gap-0.5"
+              >
+                Open <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ['Cashflow', '/finance?tab=overview'],
+                ['Customer Pay', '/finance?tab=customer_payments'],
+                ['Farmer Dues', '/finance?tab=farmer_payouts'],
+                ['B2B Inflow', '/finance?tab=b2b'],
+                ['Expenses', '/finance?tab=expenses'],
+              ].map(([label, to]) => (
+                <button
+                  key={to}
+                  onClick={() => navigate(to)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#09120E] border border-slate-200/70 dark:border-emerald-900/50 text-[11px] font-semibold hover:border-[#176B45]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Interactive Analytics Charts */}

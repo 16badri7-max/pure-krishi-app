@@ -6,10 +6,12 @@ import {
   getRolePermissions,
   hasModulePermission,
   isAuthorizedAdminRole,
+  MODULE_METADATA,
   normalizeAdminRole,
 } from '../lib/rbac';
 import { ProtectedAdminRoute } from '../components/guards/ProtectedAdminRoute';
 import { AdminLogin } from '../components/AdminLogin';
+import { AdminLayout } from '../components/layout/AdminLayout';
 
 const mockAuthState = {
   user: null as any,
@@ -138,5 +140,41 @@ describe('Pure Krishi Admin RBAC & Security Matrix', () => {
         /Role "customer" is not authorized/i,
       );
     });
+  });
+
+  it('organizes sidebar modules into Customer, Farmer, Warehouse & Cold Storage, and Financial divisions', () => {
+    expect(MODULE_METADATA.customers.section).toBe('Customer');
+    expect(MODULE_METADATA.orders.section).toBe('Customer');
+    expect(MODULE_METADATA.products.section).toBe('Customer');
+    expect(MODULE_METADATA.farmers.section).toBe('Farmer');
+    expect(MODULE_METADATA.farmer_verification.section).toBe('Farmer');
+    expect(MODULE_METADATA.warehouses.section).toBe('Warehouse & Cold Storage');
+    expect(MODULE_METADATA.inventory.section).toBe('Warehouse & Cold Storage');
+    expect(MODULE_METADATA.finance.section).toBe('Financial');
+
+    mockAuthState.isAuthenticated = true;
+    mockAuthState.user = {
+      id: 'u-sa',
+      email: 'super@purekrishi.org',
+      name: 'Super Admin',
+      role: 'super_admin',
+      status: 'active',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/customers?tab=orders']}>
+        <AdminLayout>
+          <div>Hub Body</div>
+        </AdminLayout>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Customer')).toBeInTheDocument();
+    expect(screen.getByText('Farmer')).toBeInTheDocument();
+    expect(screen.getByText('Warehouse & Cold Storage')).toBeInTheDocument();
+    expect(screen.getByText('Financial')).toBeInTheDocument();
+    expect(screen.getByText('Cold Storage')).toBeInTheDocument();
+    expect(screen.getByText('Farmer Payouts')).toBeInTheDocument();
   });
 });

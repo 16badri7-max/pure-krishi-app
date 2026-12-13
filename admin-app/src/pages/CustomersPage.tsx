@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users,
   Search,
@@ -10,10 +11,14 @@ import {
   Phone,
   Mail,
   MapPin,
+  CreditCard,
+  PackageCheck,
+  RotateCcw,
+  ArrowUpRight,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 import { useAdminAuth } from '../lib/auth';
-import { canPerformAdminAction } from '../lib/rbac';
+import { canPerformAdminAction, normalizeAdminRole } from '../lib/rbac';
 import {
   AdminModal,
   DataCard,
@@ -23,19 +28,61 @@ import {
   PageHeader,
   StatusBadge,
 } from '../components/ui/Primitives';
-import type { CustomerFeedback, CustomerOrder, CustomerRecord } from '../types/admin';
+import type {
+  AdminUserProfile,
+  CustomerFeedback,
+  CustomerOrder,
+  CustomerRecord,
+  PaymentRecord,
+  ProductRecord,
+  WarehouseRecord,
+} from '../types/admin';
+
+type CustomerHubTab = 'directory' | 'orders' | 'payments' | 'catalogue' | 'feedback';
+const VALID_CUSTOMER_TABS: readonly CustomerHubTab[] = [
+  'directory',
+  'orders',
+  'payments',
+  'catalogue',
+  'feedback',
+];
 
 export const CustomersPage: React.FC = () => {
   const { user, accessToken } = useAdminAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const canManage = canPerformAdminAction(user?.role, 'manage_customers');
+  const canUpdateOrders = canPerformAdminAction(user?.role, 'update_orders');
+  const canApproveProducts = canPerformAdminAction(user?.role, 'approve_products');
+  const normalizedRole = normalizeAdminRole(user?.role);
+  const canCancelRefund = normalizedRole === 'super_admin' || normalizedRole === 'operations_admin';
 
-  const [tab, setTab] = useState<'directory' | 'feedback'>('directory');
+  const rawTab = searchParams.get('tab') as CustomerHubTab | null;
+  const tab: CustomerHubTab = rawTab && VALID_CUSTOMER_TABS.includes(rawTab) ? rawTab : 'directory';
+  const setTab = (next: CustomerHubTab) => setSearchParams({ tab: next }, { replace: true });
+
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [feedbackList, setFeedbackList] = useState<CustomerFeedback[]>([]);
+  const [customerPayments, setCustomerPayments] = useState<PaymentRecord[]>([]);
+  const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
+  const [deliveryPartners, setDeliveryPartners] = useState<AdminUserProfile[]>([]);
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending' | 'suspended'>('all');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerRecord | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<CustomerOrder | null>(null);
+  const [nextOrderStatus, setNextOrderStatus] = useState<CustomerOrder['status']>('Confirmed');
+  const [warehouseId, setWarehouseId] = useState('');
+  const [partnerId, setPartnerId] = useState('');
+  const [trackingNotes, setTrackingNotes] = useState('');
+  const [cancelModalOrder, setCancelModalOrder] = useState<CustomerOrder | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [issueRefund, setIssueRefund] = useState(true);
+
   const [selectedFeedback, setSelectedFeedback] = useState<CustomerFeedback | null>(null);
   const [responseNote, setResponseNote] = useState('');
   const [feedbackStatus, setFeedbackStatus] = useState<CustomerFeedback['status']>('resolved');
@@ -45,13 +92,27 @@ export const CustomersPage: React.FC = () => {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [{ customers: custs, orders: ords }, fb] = await Promise.all([
+      const [{ customers: custs, orders: ords }, fb, ordersBundle, prodBundle] = await Promise.all([
         adminApi.fetchCustomersAndOrders(),
         adminApi.fetchCustomerFeedback().catch(() => [] as CustomerFeedback[]),
+        adminApi.fetchOrdersBundle().catch(() => null),
+        adminApi.fetchProductsAndSubmissions().catch(() => null),
       ]);
       setCustomers(custs);
       setOrders(ords);
       setFeedbackList(fb);
+      if (ordersBundle) {
+        setWarehouses(ordersBundle.warehouses);
+        setDeliveryPartners(ordersBundle.deliveryPartners);
+        setCustomerPayments(
+          ordersBundle.payments.filter(
+            p => p.entityType === 'Customer Checkout' || p.entityType === 'Customer Refund',
+          ),
+        );
+      }
+      if (prodBundle) {
+        setProducts(prodBundle.products);
+      }
     } catch (err) {
       setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to load customers' });
     } finally {
@@ -75,6 +136,40 @@ export const CustomersPage: React.FC = () => {
       return matchQ && matchStatus;
     });
   }, [customers, search, statusFilter]);
+
+  const filteredOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orders.filter(o => {
+      const matchQ =
+        !q ||
+        (o.orderNumber || o.id).toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerPhone.toLowerCase().includes(q);
+      const matchStatus = orderStatusFilter === 'all' || o.status === orderStatusFilter;
+      return matchQ && matchStatus;
+    });
+  }, [orders, search, orderStatusFilter]);
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter(
+      p =>
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.farmerName || '').toLowerCase().includes(q),
+    );
+  }, [products, search]);
+
+  const liveProductsCount = products.filter(
+    p => p.isPublished && p.isActive && p.approvalStatus === 'approved',
+  ).length;
+  const totalPaidVolume = customerPayments
+    .filter(p => p.entityType === 'Customer Checkout' && p.status === 'Success')
+    .reduce((s, p) => s + p.amount, 0);
+  const totalRefundVolume = customerPayments
+    .filter(p => p.entityType === 'Customer Refund')
+    .reduce((s, p) => s + p.amount, 0);
 
   const customerOrders = useMemo(
     () => (selectedCustomer ? orders.filter(o => o.customerId === selectedCustomer.id) : []),
@@ -128,63 +223,143 @@ export const CustomersPage: React.FC = () => {
     }
   };
 
+  const handleToggleProductVisibility = async (prod: ProductRecord) => {
+    if (!canApproveProducts) return;
+    const isLive = prod.isPublished && prod.isActive && prod.approvalStatus === 'approved';
+    try {
+      await adminApi.updateProduct(prod.id, {
+        isPublished: !isLive,
+        isActive: !isLive,
+        approvalStatus: !isLive ? 'approved' : 'draft',
+      });
+      setBanner({
+        type: 'success',
+        message: !isLive
+          ? `"${prod.name}" published to the live Customer application.`
+          : `"${prod.name}" hidden from Customer catalogue.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Update failed' });
+    }
+  };
+
+  const handleSaveOrderFulfilment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || !canUpdateOrders) return;
+    try {
+      await adminApi.updateCustomerOrderStatus(
+        selectedOrder.id,
+        {
+          status: nextOrderStatus,
+          warehouseId: warehouseId || undefined,
+          deliveryPartnerId: partnerId || undefined,
+          trackingNotes: trackingNotes || undefined,
+        },
+        accessToken,
+      );
+      setBanner({
+        type: 'success',
+        message: `Order ${selectedOrder.orderNumber || selectedOrder.id.slice(0, 8)} updated to "${nextOrderStatus}".`,
+      });
+      setSelectedOrder(null);
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Order update failed' });
+    }
+  };
+
+  const handleConfirmCancelRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelModalOrder || !canCancelRefund || !cancelReason.trim()) return;
+    try {
+      await adminApi.cancelAndRefundOrder(
+        cancelModalOrder.id,
+        { reason: cancelReason.trim(), issueRefund },
+        accessToken,
+      );
+      setBanner({
+        type: 'success',
+        message: `Cancelled order ${cancelModalOrder.orderNumber || cancelModalOrder.id.slice(0, 8)}${
+          issueRefund ? ' and logged refund' : ''
+        }.`,
+      });
+      setCancelModalOrder(null);
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Cancellation failed' });
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Customer Management & Support"
-        subtitle="Inspect registered customer profiles, order purchases, account status, and complaints/feedback."
+        title="Customer Control Hub"
+        subtitle="All customer operations in one place: profiles, B2C orders, checkout payments & refunds, live storefront catalogue, and complaints."
         actions={
-          <div className="flex items-center gap-2 bg-white dark:bg-[#101C17] p-1 rounded-xl border border-slate-200 dark:border-emerald-900/60">
-            <button
-              onClick={() => setTab('directory')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                tab === 'directory'
-                  ? 'bg-[#176B45] text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-emerald-950/50'
-              }`}
-            >
-              Customers ({customers.length})
-            </button>
-            <button
-              onClick={() => setTab('feedback')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                tab === 'feedback'
-                  ? 'bg-[#176B45] text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-emerald-950/50'
-              }`}
-            >
-              Complaints & Feedback ({feedbackList.filter(f => f.status === 'open').length} open)
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-[#101C17] p-1 rounded-xl border border-slate-200 dark:border-emerald-900/60">
+            {(
+              [
+                ['directory', `Profiles (${customers.length})`],
+                ['orders', `Customer Orders (${orders.length})`],
+                ['payments', `Payments & Refunds (${customerPayments.length})`],
+                ['catalogue', `Customer Storefront (${liveProductsCount})`],
+                ['feedback', `Complaints (${feedbackList.filter(f => f.status === 'open').length} open)`],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setTab(k)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  tab === k
+                    ? 'bg-[#176B45] text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-emerald-950/50'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         }
       />
 
       <FeedbackBanner feedback={banner} onDismiss={() => setBanner(null)} />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           label="Total Customers"
           value={customers.length}
           hint={`${customers.filter(c => c.status === 'active').length} active accounts`}
           icon={<Users className="w-5 h-5" />}
+          onClick={() => setTab('directory')}
         />
         <KpiCard
-          label="Total Customer Orders"
+          label="Customer B2C Orders"
           value={orders.length}
-          hint={`₹${orders.reduce((s, o) => s + o.totalAmount, 0).toLocaleString('en-IN')} GMV`}
+          hint={`₹${orders.reduce((s, o) => s + o.totalAmount, 0).toLocaleString('en-IN')} gross GMV`}
           icon={<ShoppingBag className="w-5 h-5" />}
           accent="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+          onClick={() => setTab('orders')}
+        />
+        <KpiCard
+          label="Customer Payments"
+          value={`₹${totalPaidVolume.toLocaleString('en-IN')}`}
+          hint={`₹${totalRefundVolume.toLocaleString('en-IN')} refunded • ${liveProductsCount} live SKUs`}
+          icon={<CreditCard className="w-5 h-5" />}
+          accent="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+          onClick={() => setTab('payments')}
         />
         <KpiCard
           label="Open Complaints / Feedback"
           value={feedbackList.filter(f => f.status === 'open' || f.status === 'in_progress').length}
-          hint={`${feedbackList.length} total tickets`}
+          hint={`${feedbackList.length} total support tickets`}
           icon={<MessageSquare className="w-5 h-5" />}
           accent="bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+          onClick={() => setTab('feedback')}
         />
       </div>
 
-      {tab === 'directory' ? (
+      {tab === 'directory' && (
         <DataCard
           title="Registered Customers Directory"
           subtitle="Click view to inspect full profile, product purchases, and order timeline"
@@ -308,7 +483,288 @@ export const CustomersPage: React.FC = () => {
             </div>
           )}
         </DataCard>
-      ) : (
+      )}
+
+      {tab === 'orders' && (
+        <DataCard
+          title="Customer B2C Orders"
+          subtitle="Track customer purchases, assign dispatch warehouse, update status, or issue cancellations & refunds"
+          headerRight={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Order #, customer, phone..."
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-slate-50 dark:bg-[#09120E]"
+                />
+              </div>
+              <select
+                value={orderStatusFilter}
+                onChange={e => setOrderStatusFilter(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-slate-50 dark:bg-[#09120E]"
+              >
+                <option value="all">All Statuses</option>
+                {['Order Placed', 'Confirmed', 'Packed', 'Dispatched', 'Out for Delivery', 'Delivered', 'Cancelled'].map(
+                  st => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ),
+                )}
+              </select>
+            </div>
+          }
+        >
+          {filteredOrders.length === 0 ? (
+            <EmptyState
+              icon={<ShoppingBag className="w-6 h-6" />}
+              title="No customer orders match filters"
+              description="Customer orders synchronized from checkout appear here."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-[#0C1612] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3">Order</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Items & Address</th>
+                    <th className="px-4 py-3">Amount & Payment</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-emerald-950">
+                  {filteredOrders.map(ord => (
+                    <tr key={ord.id} className="hover:bg-slate-50/70 dark:hover:bg-emerald-950/20">
+                      <td className="px-4 py-3">
+                        <div className="font-mono font-bold text-[#176B45] dark:text-emerald-400">
+                          {ord.orderNumber || ord.id.slice(0, 8)}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {new Date(ord.orderDate).toLocaleDateString('en-IN')}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-bold">{ord.customerName}</div>
+                        <div className="text-[11px] text-slate-500">{ord.customerPhone}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div>{ord.items.map(i => `${i.productName} ×${i.quantity}`).join(', ') || '—'}</div>
+                        <div className="text-[11px] text-slate-400">{ord.shippingAddress}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-extrabold">₹{ord.totalAmount.toLocaleString('en-IN')}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {ord.paymentMethod || 'UPI'} • {ord.paymentStatus || 'Pending'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge
+                          tone={
+                            ord.status === 'Delivered'
+                              ? 'emerald'
+                              : ord.status === 'Cancelled'
+                              ? 'rose'
+                              : 'sky'
+                          }
+                        >
+                          {ord.status}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canUpdateOrders && ord.status !== 'Cancelled' && (
+                            <button
+                              onClick={() => {
+                                setSelectedOrder(ord);
+                                setNextOrderStatus(ord.status);
+                                setWarehouseId(ord.warehouseId || warehouses[0]?.id || '');
+                                setPartnerId(ord.deliveryPartnerId || '');
+                                setTrackingNotes(ord.trackingNotes || '');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#176B45] text-white font-bold"
+                            >
+                              Update
+                            </button>
+                          )}
+                          {canCancelRefund && ord.status !== 'Cancelled' && ord.status !== 'Delivered' && (
+                            <button
+                              onClick={() => {
+                                setCancelReason('');
+                                setIssueRefund(ord.paymentStatus === 'Paid');
+                                setCancelModalOrder(ord);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 font-bold"
+                            >
+                              <RotateCcw className="w-3 h-3" /> Cancel
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </DataCard>
+      )}
+
+      {tab === 'payments' && (
+        <DataCard
+          title="Customer Payments & Refunds Ledger"
+          subtitle="All customer checkout settlements and refunds recorded in PostgreSQL"
+          headerRight={
+            <button
+              onClick={() => navigate('/finance?tab=customer_payments')}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#176B45] dark:text-emerald-400 hover:underline"
+            >
+              <span>Full Finance Hub</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          }
+        >
+          {customerPayments.length === 0 ? (
+            <EmptyState
+              icon={<CreditCard className="w-6 h-6" />}
+              title="No customer payment records yet"
+              description="Customer checkout and refund transactions from payments appear here."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-[#0C1612] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3">Transaction Ref</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Order Ref</th>
+                    <th className="px-4 py-3">Method</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-emerald-950">
+                  {customerPayments.map(p => (
+                    <tr key={p.id}>
+                      <td className="px-4 py-3 font-mono font-bold">{p.transactionRef}</td>
+                      <td className="px-4 py-3">{p.entityType}</td>
+                      <td className="px-4 py-3 font-mono text-slate-500">{p.entityId.slice(0, 8)}</td>
+                      <td className="px-4 py-3">{p.paymentMethod}</td>
+                      <td className="px-4 py-3 font-extrabold">₹{p.amount.toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge
+                          tone={
+                            p.status === 'Success'
+                              ? 'emerald'
+                              : p.status === 'Refunded' || p.status === 'Failed'
+                              ? 'rose'
+                              : 'amber'
+                          }
+                        >
+                          {p.status}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-4 py-3 text-slate-500">{new Date(p.recordedAt).toLocaleString('en-IN')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </DataCard>
+      )}
+
+      {tab === 'catalogue' && (
+        <DataCard
+          title="Live Customer Storefront Catalogue"
+          subtitle="Products visible and purchasable inside the existing Customer application"
+          headerRight={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search storefront SKU..."
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-slate-50 dark:bg-[#09120E]"
+                />
+              </div>
+              <button
+                onClick={() => navigate('/products')}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B45] text-white text-xs font-bold"
+              >
+                <PackageCheck className="w-3.5 h-3.5" /> Manage SKUs & Batches
+              </button>
+            </div>
+          }
+        >
+          {filteredProducts.length === 0 ? (
+            <EmptyState
+              icon={<PackageCheck className="w-6 h-6" />}
+              title="No storefront products match"
+              description="Approve farmer submissions or add products in Catalogue & Products."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-[#0C1612] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3">Product</th>
+                    <th className="px-4 py-3">Price</th>
+                    <th className="px-4 py-3">Available Stock</th>
+                    <th className="px-4 py-3">Customer App Status</th>
+                    <th className="px-4 py-3 text-right">Publish Toggle</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-emerald-950">
+                  {filteredProducts.map(prod => {
+                    const isLive = prod.isPublished && prod.isActive && prod.approvalStatus === 'approved';
+                    return (
+                      <tr key={prod.id}>
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900 dark:text-white">{prod.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {prod.category} • {prod.farmerName || 'Pure Krishi'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-extrabold text-[#176B45] dark:text-emerald-400">
+                          ₹{prod.sellingPrice || prod.price}/{prod.unit}
+                        </td>
+                        <td className="px-4 py-3 font-bold">{prod.availableQuantity}</td>
+                        <td className="px-4 py-3">
+                          <StatusBadge tone={isLive ? 'emerald' : 'slate'}>
+                            {isLive ? 'Live for Customers' : 'Hidden'}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {canApproveProducts && (
+                            <button
+                              onClick={() => void handleToggleProductVisibility(prod)}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold ${
+                                isLive
+                                  ? 'bg-slate-100 dark:bg-emerald-950/60 text-slate-700 dark:text-slate-200'
+                                  : 'bg-[#176B45] text-white'
+                              }`}
+                            >
+                              {isLive ? 'Unpublish' : 'Publish Live'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </DataCard>
+      )}
+
+      {tab === 'feedback' && (
         <DataCard
           title="Customer Complaints & Feedback"
           subtitle="Submitted complaints, refund inquiries, and quality feedback from customers"
@@ -375,6 +831,120 @@ export const CustomersPage: React.FC = () => {
           )}
         </DataCard>
       )}
+
+      {/* Customer Order Update Modal */}
+      <AdminModal
+        isOpen={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        title={`Update Order: ${selectedOrder?.orderNumber || selectedOrder?.id.slice(0, 8) || ''}`}
+        subtitle={selectedOrder ? `${selectedOrder.customerName} • ₹${selectedOrder.totalAmount.toLocaleString('en-IN')}` : ''}
+      >
+        {selectedOrder && (
+          <form onSubmit={handleSaveOrderFulfilment} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-bold mb-1">Fulfilment Status</label>
+              <select
+                value={nextOrderStatus}
+                onChange={e => setNextOrderStatus(e.target.value as CustomerOrder['status'])}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              >
+                {['Order Placed', 'Confirmed', 'Packed', 'Dispatched', 'Out for Delivery', 'Delivered'].map(st => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Dispatch Warehouse</label>
+              <select
+                value={warehouseId}
+                onChange={e => setWarehouseId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              >
+                <option value="">Select Agro-Hub</option>
+                {warehouses.map(w => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.city})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Delivery Partner</label>
+              <select
+                value={partnerId}
+                onChange={e => setPartnerId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              >
+                <option value="">Unassigned</option>
+                {deliveryPartners.map(dp => (
+                  <option key={dp.id} value={dp.id}>
+                    {dp.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Tracking Notes</label>
+              <input
+                value={trackingNotes}
+                onChange={e => setTrackingNotes(e.target.value)}
+                placeholder="Optional dispatch note..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+              >
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
+                Save & Notify
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
+
+      {/* Cancel & Refund Modal */}
+      <AdminModal
+        isOpen={Boolean(cancelModalOrder)}
+        onClose={() => setCancelModalOrder(null)}
+        title={`Cancel & Refund: ${cancelModalOrder?.orderNumber || cancelModalOrder?.id.slice(0, 8) || ''}`}
+      >
+        {cancelModalOrder && (
+          <form onSubmit={handleConfirmCancelRefund} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-bold mb-1">Reason *</label>
+              <textarea
+                required
+                rows={3}
+                value={cancelReason}
+                onChange={e => setCancelReason(e.target.value)}
+                placeholder="Reason for cancellation / refund..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <label className="flex items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                checked={issueRefund}
+                onChange={e => setIssueRefund(e.target.checked)}
+              />
+              <span>Record refund entry in customer payments ledger</span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold">
+                Confirm Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
 
       {/* Customer Profile Inspector Modal */}
       <AdminModal

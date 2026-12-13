@@ -98,19 +98,29 @@ export const DEFAULT_ROLE_MATRIX: RolePermissionConfig[] = [
 
 export const MODULE_METADATA: Record<
   AdminModuleKey,
-  { label: string; path: string; section: 'Overview' | 'Marketplace & Supply' | 'Operations & Science' | 'Governance' }
+  {
+    label: string;
+    path: string;
+    section:
+      | 'Overview'
+      | 'Customer'
+      | 'Farmer'
+      | 'Warehouse & Cold Storage'
+      | 'Financial'
+      | 'Governance';
+  }
 > = {
   dashboard: { label: 'Dashboard & Analytics', path: '/dashboard', section: 'Overview' },
-  customers: { label: 'Customers & Feedback', path: '/customers', section: 'Marketplace & Supply' },
-  farmers: { label: 'Farmers & Farms', path: '/farmers', section: 'Marketplace & Supply' },
-  farmer_verification: { label: 'Farmer Verification', path: '/farmer-verification', section: 'Marketplace & Supply' },
-  products: { label: 'Products & Approvals', path: '/products', section: 'Marketplace & Supply' },
-  orders: { label: 'Orders & Dispatch', path: '/orders', section: 'Operations & Science' },
-  warehouses: { label: 'Warehouses', path: '/warehouses', section: 'Operations & Science' },
-  inventory: { label: 'Inventory & Stock', path: '/inventory', section: 'Operations & Science' },
-  experts: { label: 'Agricultural Experts', path: '/experts', section: 'Operations & Science' },
-  finance: { label: 'Payments & Finance', path: '/finance', section: 'Operations & Science' },
-  ai_analytics: { label: 'AI Analytics', path: '/ai-analytics', section: 'Operations & Science' },
+  customers: { label: 'Customer Hub (All)', path: '/customers', section: 'Customer' },
+  orders: { label: 'Orders & Dispatch', path: '/orders', section: 'Customer' },
+  products: { label: 'Catalogue & Products', path: '/products', section: 'Customer' },
+  farmers: { label: 'Farmer Hub (All)', path: '/farmers', section: 'Farmer' },
+  farmer_verification: { label: 'Farmer Verification', path: '/farmer-verification', section: 'Farmer' },
+  experts: { label: 'Agricultural Experts', path: '/experts', section: 'Farmer' },
+  ai_analytics: { label: 'AI Analytics', path: '/ai-analytics', section: 'Farmer' },
+  warehouses: { label: 'Warehouses & Cold Storage', path: '/warehouses', section: 'Warehouse & Cold Storage' },
+  inventory: { label: 'Inventory & Stock', path: '/inventory', section: 'Warehouse & Cold Storage' },
+  finance: { label: 'Finance & Ledgers', path: '/finance', section: 'Financial' },
   notifications: { label: 'Notifications', path: '/notifications', section: 'Governance' },
   roles: { label: 'Roles & Permissions', path: '/roles', section: 'Governance' },
   audit_logs: { label: 'Audit Logs', path: '/audit-logs', section: 'Governance' },

@@ -54,12 +54,47 @@ const MODULE_ICONS: Record<AdminModuleKey, React.FC<{ className?: string }>> = {
   settings: Settings,
 };
 
-const SECTIONS: Array<'Overview' | 'Marketplace & Supply' | 'Operations & Science' | 'Governance'> = [
+const SECTIONS: Array<
+  'Overview' | 'Customer' | 'Farmer' | 'Warehouse & Cold Storage' | 'Financial' | 'Governance'
+> = [
   'Overview',
-  'Marketplace & Supply',
-  'Operations & Science',
+  'Customer',
+  'Farmer',
+  'Warehouse & Cold Storage',
+  'Financial',
   'Governance',
 ];
+
+const HUB_QUICK_TABS: Partial<Record<AdminModuleKey, Array<{ label: string; tab: string }>>> = {
+  customers: [
+    { label: 'Profiles', tab: 'directory' },
+    { label: 'Orders', tab: 'orders' },
+    { label: 'Payments', tab: 'payments' },
+    { label: 'Storefront', tab: 'catalogue' },
+    { label: 'Complaints', tab: 'feedback' },
+  ],
+  farmers: [
+    { label: 'Farmers & Farms', tab: 'directory' },
+    { label: 'KYC & Verify', tab: 'verification' },
+    { label: 'Crops & Harvest', tab: 'crops' },
+    { label: 'Submissions', tab: 'submissions' },
+    { label: 'Orders & Payouts', tab: 'orders_payouts' },
+  ],
+  warehouses: [
+    { label: 'All Hubs', tab: 'all_hubs' },
+    { label: 'Cold Storage', tab: 'cold_storage' },
+    { label: 'Ambient Hubs', tab: 'ambient' },
+    { label: 'Batches', tab: 'inventory' },
+    { label: 'Movements', tab: 'movements' },
+  ],
+  finance: [
+    { label: 'Overview', tab: 'overview' },
+    { label: 'Customer Ledger', tab: 'customer_payments' },
+    { label: 'Farmer Payouts', tab: 'farmer_payouts' },
+    { label: 'B2B Inflow', tab: 'b2b' },
+    { label: 'Expenses', tab: 'expenses' },
+  ],
+};
 
 export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, theme, toggleTheme, signOut } = useAdminAuth();
@@ -190,42 +225,66 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                 {sectionItems.map(mod => {
                   const Icon = MODULE_ICONS[mod];
                   const meta = MODULE_METADATA[mod];
+                  const subTabs = HUB_QUICK_TABS[mod];
+                  const isCurrentHub = location.pathname === meta.path;
                   return (
-                    <NavLink
-                      key={mod}
-                      to={meta.path}
-                      className={({ isActive }) =>
-                        `flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                          isActive
-                            ? 'bg-[#176B45] text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/50 hover:text-[#104D35] dark:hover:text-emerald-300'
-                        }`
-                      }
-                    >
-                      {({ isActive }) => (
-                        <>
-                          <span className="flex items-center gap-2.5 truncate">
-                            <Icon
-                              className={`w-4 h-4 shrink-0 ${
-                                isActive ? 'text-emerald-200' : 'text-[#176B45] dark:text-emerald-400'
-                              }`}
-                            />
-                            <span className="truncate">{meta.label}</span>
-                          </span>
-                          {mod === 'notifications' && unreadCount > 0 && (
-                            <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                                isActive
-                                  ? 'bg-white text-[#104D35]'
-                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
-                              }`}
-                            >
-                              {unreadCount}
+                    <div key={mod} className="space-y-1">
+                      <NavLink
+                        to={meta.path}
+                        className={({ isActive }) =>
+                          `flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                            isActive
+                              ? 'bg-[#176B45] text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/50 hover:text-[#104D35] dark:hover:text-emerald-300'
+                          }`
+                        }
+                      >
+                        {({ isActive }) => (
+                          <>
+                            <span className="flex items-center gap-2.5 truncate">
+                              <Icon
+                                className={`w-4 h-4 shrink-0 ${
+                                  isActive ? 'text-emerald-200' : 'text-[#176B45] dark:text-emerald-400'
+                                }`}
+                              />
+                              <span className="truncate">{meta.label}</span>
                             </span>
-                          )}
-                        </>
+                            {mod === 'notifications' && unreadCount > 0 && (
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                  isActive
+                                    ? 'bg-white text-[#104D35]'
+                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+                                }`}
+                              >
+                                {unreadCount}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </NavLink>
+                      {subTabs && (
+                        <div className="pl-7 pr-1 flex flex-wrap gap-1">
+                          {subTabs.map(st => {
+                            const target = `${meta.path}?tab=${st.tab}`;
+                            const activeTab = isCurrentHub && location.search === `?tab=${st.tab}`;
+                            return (
+                              <NavLink
+                                key={st.tab}
+                                to={target}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+                                  activeTab
+                                    ? 'bg-emerald-100 dark:bg-emerald-900/70 text-[#104D35] dark:text-emerald-200'
+                                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-emerald-950/40 hover:text-slate-800 dark:hover:text-slate-200'
+                                }`}
+                              >
+                                {st.label}
+                              </NavLink>
+                            );
+                          })}
+                        </div>
                       )}
-                    </NavLink>
+                    </div>
                   );
                 })}
               </div>
