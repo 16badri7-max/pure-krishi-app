@@ -6,6 +6,7 @@ import type {
   AiConversation,
   AiMessage,
   AuditLogRecord,
+  BuyerRequirementRecord,
   CropRecord,
   CustomerFeedback,
   CustomerOrder,
@@ -15,6 +16,7 @@ import type {
   EmployeeRecord,
   ExpenseRecord,
   ExpertReviewCase,
+  FarmerAllocationRecord,
   FarmerProductSubmission,
   FarmerRecord,
   FarmRecord,
@@ -28,7 +30,9 @@ import type {
   PurchaseOrder,
   QualityInspection,
   RolePermissionConfig,
+  SidebarLiveBadges,
   StockSubmission,
+  SupplyAgreementRecord,
   WarehouseInventoryItem,
   WarehouseRecord,
 } from '../types/admin';
@@ -592,6 +596,251 @@ export const adminApi = {
       .eq('id', farmId);
     if (error) throw new Error(error.message);
     await writeAuditLog('ADMIN_FARM_VERIFICATION_UPDATED', 'farms', farmId, null, { verificationStatus });
+  },
+
+  async fetchFarmerDemandsAndContracts(): Promise<{
+    requirements: BuyerRequirementRecord[];
+    allocations: FarmerAllocationRecord[];
+    agreements: SupplyAgreementRecord[];
+    buyers: Array<{ id: string; businessName: string; city: string }>;
+  }> {
+    const sb = requireSupabase();
+    const [reqRes, allocRes, agrRes, buyRes] = await Promise.all([
+      sb
+        .from('buyer_requirements')
+        .select('*, buyers(business_name), buyer_requirement_items(*)')
+        .order('created_at', { ascending: false }),
+      sb
+        .from('farmer_allocations')
+        .select('*, farmers(name), buyer_requirement_items(product_name)')
+        .order('created_at', { ascending: false }),
+      sb
+        .from('supply_agreements')
+        .select('*, buyers(business_name)')
+        .order('created_at', { ascending: false }),
+      sb.from('buyers').select('id, business_name, city').order('business_name', { ascending: true }),
+    ]);
+
+    const requirements: BuyerRequirementRecord[] = (reqRes.data || []).map((r: Record<string, unknown>) => {
+      const buyer = r.buyers as Record<string, unknown> | null;
+      const rawItems = Array.isArray(r.buyer_requirement_items)
+        ? (r.buyer_requirement_items as Array<Record<string, unknown>>)
+        : [];
+      return {
+        id: String(r.id),
+        buyerId: String(r.buyer_id),
+        buyerName: buyer?.business_name ? String(buyer.business_name) : 'Supermarket Buyer',
+        deliveryLocation: String(r.delivery_location || ''),
+        additionalInstructions: r.additional_instructions ? String(r.additional_instructions) : undefined,
+        status: (r.status as BuyerRequirementRecord['status']) || 'Submitted',
+        submittedAt: String(r.submitted_at || r.created_at || new Date().toISOString()),
+        items: rawItems.map(it => ({
+          id: String(it.id),
+          requirementId: String(it.requirement_id || r.id),
+          productName: String(it.product_name || ''),
+          category: String(it.category || 'Vegetables'),
+          requiredQuantity: Number(it.required_quantity ?? 0),
+          unit: String(it.unit || 'kg'),
+          frequency: String(it.frequency || 'Weekly'),
+          expectedPriceRange: it.expected_price_range ? String(it.expected_price_range) : undefined,
+          qualityGrade: String(it.quality_grade || 'Grade A'),
+          organicRequirement: String(it.organic_requirement || 'NPOP Certified'),
+          requiredDeliveryDate: String(it.required_delivery_date || ''),
+          allocatedFarmerQuantity: Number(it.allocated_farmer_quantity ?? 0),
+          status: (it.status as BuyerRequirementRecord['items'][number]['status']) || 'Pending',
+        })),
+      };
+    });
+
+    const allocations: FarmerAllocationRecord[] = (allocRes.data || []).map((a: Record<string, unknown>) => {
+      const f = a.farmers as Record<string, unknown> | null;
+      const item = a.buyer_requirement_items as Record<string, unknown> | null;
+      return {
+        id: String(a.id),
+        requirementItemId: a.requirement_item_id ? String(a.requirement_item_id) : undefined,
+        cropRecordId: a.crop_record_id ? String(a.crop_record_id) : undefined,
+        farmerId: String(a.farmer_id),
+        farmerName: f?.name ? String(f.name) : undefined,
+        productName: item?.product_name ? String(item.product_name) : undefined,
+        allocatedQuantityKg: Number(a.allocated_quantity_kg ?? 0),
+        targetHarvestDate: String(a.target_harvest_date || ''),
+        estimatedDeliveryDate: String(a.estimated_delivery_date || ''),
+        status: (a.status as FarmerAllocationRecord['status']) || 'Proposed',
+        createdAt: String(a.created_at || new Date().toISOString()),
+      };
+    });
+
+    const agreements: SupplyAgreementRecord[] = (agrRes.data || []).map((ag: Record<string, unknown>) => {
+      const buyer = ag.buyers as Record<string, unknown> | null;
+      return {
+        id: String(ag.id),
+        buyerId: String(ag.buyer_id),
+        buyerName: buyer?.business_name ? String(buyer.business_name) : 'Retail Partner',
+        productsSummary: String(ag.products_summary || ''),
+        agreedQuantityMonthly: Number(ag.agreed_quantity_monthly ?? 0),
+        unit: String(ag.unit || 'kg'),
+        estimatedValueMonthly: Number(ag.estimated_value_monthly ?? 0),
+        deliveryFrequency: String(ag.delivery_frequency || 'Weekly'),
+        qualityStandard: String(ag.quality_standard || 'Grade A'),
+        startDate: String(ag.start_date || ''),
+        endDate: String(ag.end_date || ''),
+        paymentTerms: String(ag.payment_terms || 'Net 7 Days'),
+        deliveryLocation: String(ag.delivery_location || ''),
+        status: (ag.status as SupplyAgreementRecord['status']) || 'Active',
+      };
+    });
+
+    const buyers = (buyRes.data || []).map((b: Record<string, unknown>) => ({
+      id: String(b.id),
+      businessName: String(b.business_name),
+      city: String(b.city || ''),
+    }));
+
+    return { requirements, allocations, agreements, buyers };
+  },
+
+  async createSupermarketDemand(input: {
+    buyerId: string;
+    deliveryLocation: string;
+    productName: string;
+    category: string;
+    requiredQuantity: number;
+    unit: string;
+    frequency: string;
+    qualityGrade: string;
+    organicRequirement: string;
+    requiredDeliveryDate: string;
+  }) {
+    const sb = requireSupabase();
+    const { data: reqData, error: reqErr } = await sb
+      .from('buyer_requirements')
+      .insert({
+        buyer_id: input.buyerId,
+        delivery_location: input.deliveryLocation,
+        status: 'Under Review',
+      })
+      .select()
+      .single();
+    if (reqErr || !reqData) throw new Error(reqErr?.message || 'Failed to create requirement');
+
+    const { error: itemErr } = await sb.from('buyer_requirement_items').insert({
+      requirement_id: reqData.id,
+      product_name: input.productName,
+      category: input.category,
+      required_quantity: input.requiredQuantity,
+      unit: input.unit,
+      frequency: input.frequency,
+      quality_grade: input.qualityGrade,
+      organic_requirement: input.organicRequirement,
+      required_delivery_date: input.requiredDeliveryDate,
+      status: 'Pending',
+    });
+    if (itemErr) throw new Error(itemErr.message);
+
+    await writeAuditLog('ADMIN_BUYER_DEMAND_CREATED', 'buyer_requirements', String(reqData.id), null, input);
+  },
+
+  async allocateFarmerToDemand(input: {
+    requirementItemId: string;
+    cropRecordId?: string;
+    farmerId: string;
+    farmerProfileId?: string;
+    productName: string;
+    allocatedQuantityKg: number;
+    targetHarvestDate: string;
+    estimatedDeliveryDate: string;
+  }) {
+    const sb = requireSupabase();
+    const { data, error } = await sb
+      .from('farmer_allocations')
+      .insert({
+        requirement_item_id: input.requirementItemId,
+        crop_record_id: input.cropRecordId || null,
+        farmer_id: input.farmerId,
+        allocated_quantity_kg: input.allocatedQuantityKg,
+        target_harvest_date: input.targetHarvestDate,
+        estimated_delivery_date: input.estimatedDeliveryDate,
+        status: 'Proposed',
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+
+    const { data: curItem } = await sb
+      .from('buyer_requirement_items')
+      .select('required_quantity, allocated_farmer_quantity')
+      .eq('id', input.requirementItemId)
+      .maybeSingle();
+
+    if (curItem) {
+      const nextAllocated = Number(curItem.allocated_farmer_quantity ?? 0) + Number(input.allocatedQuantityKg);
+      const reqQty = Number(curItem.required_quantity ?? 0);
+      await sb
+        .from('buyer_requirement_items')
+        .update({
+          allocated_farmer_quantity: nextAllocated,
+          status: nextAllocated >= reqQty ? 'Sourced' : 'Partially Sourced',
+        })
+        .eq('id', input.requirementItemId);
+    }
+
+    if (input.farmerProfileId) {
+      await sb.from('notifications').insert({
+        recipient_id: input.farmerProfileId,
+        recipient_role: 'farmer',
+        type: 'requirement',
+        title: `New Supermarket Demand Allocation: ${input.productName}`,
+        message: `Admin matched ${input.allocatedQuantityKg} kg for target delivery ${input.estimatedDeliveryDate}.`,
+      });
+    }
+
+    await writeAuditLog('ADMIN_FARMER_ALLOCATED_TO_DEMAND', 'farmer_allocations', String(data.id), null, input);
+  },
+
+  async updateFarmerAllocationStatus(
+    allocationId: string,
+    status: FarmerAllocationRecord['status'],
+  ) {
+    const sb = requireSupabase();
+    const { error } = await sb.from('farmer_allocations').update({ status }).eq('id', allocationId);
+    if (error) throw new Error(error.message);
+    await writeAuditLog('ADMIN_ALLOCATION_STATUS_UPDATED', 'farmer_allocations', allocationId, null, { status });
+  },
+
+  async fetchSidebarBadges(): Promise<SidebarLiveBadges> {
+    if (!supabase) {
+      return {
+        pendingFarmers: 0,
+        pendingProducts: 0,
+        pendingStock: 0,
+        activeOrders: 0,
+        openComplaints: 0,
+        pendingExperts: 0,
+        supermarketDemands: 0,
+        unreadNotifications: 0,
+      };
+    }
+    const [frmRes, prodSubRes, stkRes, ordRes, fbRes, expRes, reqRes, notifRes] = await Promise.all([
+      supabase.from('farmers').select('id', { count: 'exact', head: true }).in('verification_status', ['pending', 'under_review']),
+      supabase.from('farmer_product_submissions').select('id', { count: 'exact', head: true }).in('status', ['pending', 'under_review']),
+      supabase.from('stock_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+      supabase.from('customer_orders').select('id', { count: 'exact', head: true }).not('status', 'in', '("Delivered","Cancelled")'),
+      supabase.from('customer_feedback').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']),
+      supabase.from('expert_reviews').select('id', { count: 'exact', head: true }).neq('status', 'Resolved'),
+      supabase.from('buyer_requirement_items').select('id', { count: 'exact', head: true }).neq('status', 'Fulfilled'),
+      supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('is_read', false),
+    ]);
+
+    return {
+      pendingFarmers: frmRes.count ?? 0,
+      pendingProducts: prodSubRes.count ?? 0,
+      pendingStock: stkRes.count ?? 0,
+      activeOrders: ordRes.count ?? 0,
+      openComplaints: fbRes.count ?? 0,
+      pendingExperts: expRes.count ?? 0,
+      supermarketDemands: reqRes.count ?? 0,
+      unreadNotifications: notifRes.count ?? 0,
+    };
   },
 
   // ── 5. PRODUCT APPROVAL & CATALOGUE MANAGEMENT ─────────────────────────────

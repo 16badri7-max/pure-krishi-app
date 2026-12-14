@@ -156,4 +156,21 @@ describe('Admin Cross-Portal Database Sync Workflows', () => {
 
     expect(mockFrom).toHaveBeenCalledWith('inventory_movements');
   });
+
+  it('allocates verified farmers to supermarket demands and dispatches farmer notifications', async () => {
+    await adminApi.allocateFarmerToDemand({
+      requirementItemId: 'req-item-1',
+      cropRecordId: 'crop-1',
+      farmerId: 'farmer-1',
+      farmerProfileId: 'prof-farmer-1',
+      productName: 'Desi Organic Tomatoes',
+      allocatedQuantityKg: 1500,
+      targetHarvestDate: '2026-12-20',
+      estimatedDeliveryDate: '2026-12-22',
+    });
+
+    expect(mockFrom).toHaveBeenCalledWith('farmer_allocations');
+    expect(mockFrom).toHaveBeenCalledWith('buyer_requirement_items');
+    expect(mockFrom).toHaveBeenCalledWith('notifications');
+  });
 });

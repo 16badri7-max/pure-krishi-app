@@ -15,6 +15,10 @@ import {
   Clock,
   Boxes,
   ArrowUpRight,
+  Building2,
+  Sparkles,
+  Bell,
+  Plus,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 import { useAdminAuth } from '../lib/auth';
@@ -29,8 +33,11 @@ import {
   StatusBadge,
 } from '../components/ui/Primitives';
 import type {
+  BuyerRequirementItemRecord,
+  BuyerRequirementRecord,
   CropRecord,
   CustomerOrderItem,
+  FarmerAllocationRecord,
   FarmerProductSubmission,
   FarmerRecord,
   FarmRecord,
@@ -38,13 +45,21 @@ import type {
   PaymentRecord,
   QualityInspection,
   StockSubmission,
+  SupplyAgreementRecord,
 } from '../types/admin';
 
-type FarmerHubTab = 'directory' | 'verification' | 'crops' | 'submissions' | 'orders_payouts';
+type FarmerHubTab =
+  | 'directory'
+  | 'verification'
+  | 'crops'
+  | 'demands'
+  | 'submissions'
+  | 'orders_payouts';
 const VALID_FARMER_TABS: readonly FarmerHubTab[] = [
   'directory',
   'verification',
   'crops',
+  'demands',
   'submissions',
   'orders_payouts',
 ];
@@ -70,6 +85,42 @@ export const FarmersPage: React.FC = () => {
   const [productSubs, setProductSubs] = useState<FarmerProductSubmission[]>([]);
   const [stockSubs, setStockSubs] = useState<StockSubmission[]>([]);
   const [qualityInspections, setQualityInspections] = useState<QualityInspection[]>([]);
+  const [requirements, setRequirements] = useState<BuyerRequirementRecord[]>([]);
+  const [allocations, setAllocations] = useState<FarmerAllocationRecord[]>([]);
+  const [agreements, setAgreements] = useState<SupplyAgreementRecord[]>([]);
+  const [buyers, setBuyers] = useState<Array<{ id: string; businessName: string; city: string }>>([]);
+
+  // Supermarket demand & farmer allocation modals
+  const [demandModalOpen, setDemandModalOpen] = useState(false);
+  const [demandForm, setDemandForm] = useState({
+    buyerId: '',
+    deliveryLocation: 'Mumbai Cold Chain Hub',
+    productName: 'Desi Organic Tomatoes (Heirloom)',
+    category: 'Vegetables',
+    requiredQuantity: 1500,
+    unit: 'kg',
+    frequency: 'Weekly',
+    qualityGrade: 'Grade A Premium',
+    organicRequirement: 'NPOP Certified',
+    requiredDeliveryDate: new Date(Date.now() + 7 * 86400 * 1000).toISOString().split('T')[0],
+  });
+  const [allocModalTarget, setAllocModalTarget] = useState<{
+    req: BuyerRequirementRecord;
+    item: BuyerRequirementItemRecord;
+  } | null>(null);
+  const [allocForm, setAllocForm] = useState({
+    farmerId: '',
+    cropRecordId: '',
+    allocatedQuantityKg: 500,
+    targetHarvestDate: new Date(Date.now() + 3 * 86400 * 1000).toISOString().split('T')[0],
+    estimatedDeliveryDate: new Date(Date.now() + 6 * 86400 * 1000).toISOString().split('T')[0],
+  });
+  const [alertModalOpen, setAlertModalOpen] = useState(false);
+  const [alertForm, setAlertForm] = useState({
+    farmerProfileId: '',
+    title: '',
+    message: '',
+  });
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -93,10 +144,11 @@ export const FarmersPage: React.FC = () => {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [portfolio, prodBundle, invBundle] = await Promise.all([
+      const [portfolio, prodBundle, invBundle, demandBundle] = await Promise.all([
         adminApi.fetchFarmersPortfolio(),
         adminApi.fetchProductsAndSubmissions().catch(() => null),
         adminApi.fetchWarehouseAndInventory().catch(() => null),
+        adminApi.fetchFarmerDemandsAndContracts().catch(() => null),
       ]);
       setFarmers(portfolio.farmers);
       setFarms(portfolio.farms);
@@ -110,6 +162,12 @@ export const FarmersPage: React.FC = () => {
       }
       if (invBundle) {
         setStockSubs(invBundle.stockSubmissions);
+      }
+      if (demandBundle) {
+        setRequirements(demandBundle.requirements);
+        setAllocations(demandBundle.allocations);
+        setAgreements(demandBundle.agreements);
+        setBuyers(demandBundle.buyers);
       }
     } catch (err) {
       setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to load farmer hub' });
@@ -243,11 +301,125 @@ export const FarmersPage: React.FC = () => {
     }
   };
 
+  const handleCreateDemand = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!demandForm.buyerId) return;
+    try {
+      await adminApi.createSupermarketDemand({
+        ...demandForm,
+        requiredQuantity: Number(demandForm.requiredQuantity),
+      });
+      setDemandModalOpen(false);
+      setBanner({
+        type: 'success',
+        message: `Registered Supermarket Demand for "${demandForm.productName}". Ready to match farmers.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to create demand' });
+    }
+  };
+
+  const handleAllocateFarmer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!allocModalTarget || !allocForm.farmerId) return;
+    const chosenFarmer = farmers.find(f => f.id === allocForm.farmerId);
+    try {
+      await adminApi.allocateFarmerToDemand({
+        requirementItemId: allocModalTarget.item.id,
+        cropRecordId: allocForm.cropRecordId || undefined,
+        farmerId: allocForm.farmerId,
+        farmerProfileId: chosenFarmer?.profileId,
+        productName: allocModalTarget.item.productName,
+        allocatedQuantityKg: Number(allocForm.allocatedQuantityKg),
+        targetHarvestDate: allocForm.targetHarvestDate,
+        estimatedDeliveryDate: allocForm.estimatedDeliveryDate,
+      });
+      setAllocModalTarget(null);
+      setBanner({
+        type: 'success',
+        message: `Matched ${chosenFarmer?.name || 'Farmer'} (${allocForm.allocatedQuantityKg} kg) and alerted Farmer Portal.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to allocate farmer' });
+    }
+  };
+
+  const handleAllocationStatusChange = async (
+    allocId: string,
+    status: FarmerAllocationRecord['status'],
+  ) => {
+    try {
+      await adminApi.updateFarmerAllocationStatus(allocId, status);
+      setAllocations(prev => prev.map(a => (a.id === allocId ? { ...a, status } : a)));
+      setBanner({ type: 'success', message: `Allocation status updated to "${status}".` });
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Status update failed' });
+    }
+  };
+
+  const handleSendFarmerAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await adminApi.broadcastNotification({
+        recipientRole: 'farmer',
+        recipientId: alertForm.farmerProfileId || undefined,
+        type: 'alert',
+        title: alertForm.title.trim(),
+        message: alertForm.message.trim(),
+      });
+      setAlertModalOpen(false);
+      setAlertForm({ farmerProfileId: '', title: '', message: '' });
+      setBanner({ type: 'success', message: 'Alert sent to Farmer Portal (Farmer Alerts).' });
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to dispatch alert' });
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Farmer Ecosystem Forest-Green Hero Banner (matches Farmer Portal UI) */}
+      <div className="bg-gradient-to-r from-[#176B45] to-[#104D35] rounded-3xl p-6 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-extrabold font-display">Farmer Control Hub</h1>
+            <span className="bg-white/20 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+              {farmers.filter(f => f.verificationStatus === 'approved').length} Verified Growers (NPOP)
+            </span>
+          </div>
+          <p className="text-xs text-emerald-100 mt-1">
+            {farms.length} Farms • {farms.reduce((s, f) => s + f.totalLandAreaAcres, 0).toFixed(1)} Acres Registered • {allocations.length} Active Contracts
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setAlertModalOpen(true)}
+            className="bg-amber-400 hover:bg-amber-300 text-stone-900 px-3.5 py-2 rounded-xl text-xs font-bold shadow-md inline-flex items-center gap-1.5"
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>Send Farmer Alert</span>
+          </button>
+          {buyers.length > 0 && (
+            <button
+              onClick={() => {
+                setDemandForm(f => ({ ...f, buyerId: buyers[0]?.id || '' }));
+                setTab('demands');
+                setDemandModalOpen(true);
+              }}
+              className="bg-white text-[#104D35] hover:bg-emerald-50 px-3.5 py-2 rounded-xl text-xs font-bold shadow-md inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Supermarket Demand</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       <PageHeader
-        title="Farmer Control Hub"
-        subtitle="All farmer operations in one place: profiles & farms, KYC verification, crops & harvest batches, product/stock approvals, and farmer orders & payouts."
+        title="Farmer Portal Synchronization"
+        subtitle="Manage every Farmer Portal section: profiles & farms, KYC verification, crops & harvest logs, matching supermarket demands, product/stock submissions, orders & payouts."
         actions={
           <div className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-[#101C17] p-1 rounded-xl border border-slate-200 dark:border-emerald-900/60">
             {(
@@ -255,6 +427,7 @@ export const FarmersPage: React.FC = () => {
                 ['directory', `Farmers & Farms (${farmers.length})`],
                 ['verification', `KYC & Verify (${pendingFarmers.length} pending)`],
                 ['crops', `Crops & Harvest (${crops.length + batches.length})`],
+                ['demands', `Demands & Contracts (${requirements.reduce((s, r) => s + r.items.length, 0)})`],
                 ['submissions', `Submissions (${pendingProdSubs.length + pendingStockSubs.length})`],
                 ['orders_payouts', `Orders & Payouts (${farmerOrderItems.length})`],
               ] as const
@@ -738,6 +911,167 @@ export const FarmersPage: React.FC = () => {
         </div>
       )}
 
+      {tab === 'demands' && (
+        <div className="space-y-6">
+          <DataCard
+            title="Supermarket Buyer Demands Matching Farmer Crops"
+            subtitle="Match verified partner farmers & cultivated crops directly to B2B supermarket requirements (visible in Farmer Portal)"
+            headerRight={
+              buyers.length > 0 && (
+                <button
+                  onClick={() => {
+                    setDemandForm(f => ({ ...f, buyerId: buyers[0]?.id || '' }));
+                    setDemandModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B45] text-white text-xs font-bold"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Supermarket Demand
+                </button>
+              )
+            }
+          >
+            {requirements.length === 0 ? (
+              <EmptyState
+                icon={<Sparkles className="w-6 h-6" />}
+                title="No supermarket demands posted yet"
+                description="Register a B2B supermarket demand to match with partner farmers' crops."
+              />
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-emerald-950">
+                {requirements.map(req =>
+                  req.items.map(item => (
+                    <div
+                      key={item.id}
+                      className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                            {item.productName}
+                          </span>
+                          <StatusBadge tone="emerald">{item.qualityGrade}</StatusBadge>
+                          <StatusBadge tone={item.status === 'Sourced' || item.status === 'Fulfilled' ? 'sky' : 'amber'}>
+                            {item.status}
+                          </StatusBadge>
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-300">
+                          Buyer: <strong>{req.buyerName}</strong> • Location: {req.deliveryLocation} • Organic:{' '}
+                          {item.organicRequirement}
+                        </p>
+                        <p className="font-semibold text-[#176B45] dark:text-emerald-400">
+                          Demand: {item.requiredQuantity} {item.unit} ({item.frequency}) • Allocated:{' '}
+                          {item.allocatedFarmerQuantity} {item.unit} • Due: {item.requiredDeliveryDate}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setAllocModalTarget({ req, item });
+                          setAllocForm({
+                            farmerId: farmers[0]?.id || '',
+                            cropRecordId: '',
+                            allocatedQuantityKg: Math.max(
+                              50,
+                              item.requiredQuantity - item.allocatedFarmerQuantity,
+                            ),
+                            targetHarvestDate: item.requiredDeliveryDate,
+                            estimatedDeliveryDate: item.requiredDeliveryDate,
+                          });
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#176B45] hover:bg-[#104D35] text-white font-bold shrink-0"
+                      >
+                        Match Farmer & Allocate
+                      </button>
+                    </div>
+                  )),
+                )}
+              </div>
+            )}
+          </DataCard>
+
+          <DataCard
+            title="Supermarket Contracts & Farmer Allocations"
+            subtitle="Committed farmer demand allocations and signed retail supply agreements"
+          >
+            {allocations.length === 0 && agreements.length === 0 ? (
+              <EmptyState
+                icon={<Building2 className="w-6 h-6" />}
+                title="No committed farmer allocations or contracts"
+                description="Matched farmer allocations and B2B supply agreements appear here."
+              />
+            ) : (
+              <div className="space-y-4 p-5">
+                {allocations.length > 0 && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 dark:bg-[#0C1612] text-slate-500 font-bold uppercase tracking-wider">
+                        <tr>
+                          <th className="px-4 py-3">Farmer</th>
+                          <th className="px-4 py-3">Produce Matched</th>
+                          <th className="px-4 py-3">Allocated Qty</th>
+                          <th className="px-4 py-3">Target Harvest / Delivery</th>
+                          <th className="px-4 py-3">Contract Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-emerald-950">
+                        {allocations.map(al => (
+                          <tr key={al.id}>
+                            <td className="px-4 py-3 font-bold">{al.farmerName || al.farmerId.slice(0, 8)}</td>
+                            <td className="px-4 py-3">{al.productName || 'Contract Crop'}</td>
+                            <td className="px-4 py-3 font-extrabold text-[#176B45] dark:text-emerald-400">
+                              {al.allocatedQuantityKg} kg
+                            </td>
+                            <td className="px-4 py-3 text-slate-500">
+                              {al.targetHarvestDate} → {al.estimatedDeliveryDate}
+                            </td>
+                            <td className="px-4 py-3">
+                              <select
+                                value={al.status}
+                                onChange={e =>
+                                  void handleAllocationStatusChange(
+                                    al.id,
+                                    e.target.value as FarmerAllocationRecord['status'],
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                              >
+                                <option value="Proposed">Proposed</option>
+                                <option value="Confirmed">Confirmed</option>
+                                <option value="Cultivation Tracked">Cultivation Tracked</option>
+                                <option value="Harvested & Dispatched">Harvested & Dispatched</option>
+                              </select>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {agreements.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                    {agreements.map(ag => (
+                      <div
+                        key={ag.id}
+                        className="p-4 rounded-xl border border-slate-200 dark:border-emerald-900/50 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-900 dark:text-white">{ag.buyerName}</span>
+                          <StatusBadge tone="emerald">{ag.status}</StatusBadge>
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-300">{ag.productsSummary}</p>
+                        <p className="text-slate-500">
+                          {ag.agreedQuantityMonthly} {ag.unit}/mo • ₹{ag.estimatedValueMonthly.toLocaleString('en-IN')} • {ag.paymentTerms}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </DataCard>
+        </div>
+      )}
+
       {tab === 'orders_payouts' && (
         <div className="space-y-6">
           <DataCard
@@ -828,6 +1162,29 @@ export const FarmersPage: React.FC = () => {
       >
         {selectedFarmer && (
           <div className="space-y-5 text-xs">
+            {/* Farmer Hero Banner (mirrors Farmer Dashboard Hero Card) */}
+            <div className="bg-gradient-to-r from-[#176B45] to-[#104D35] rounded-2xl p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base font-extrabold">{selectedFarmer.name}</span>
+                  <span className="bg-white/20 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    {selectedFarmer.farmingPractices}
+                  </span>
+                </div>
+                <p className="text-[11px] text-emerald-100 mt-0.5">
+                  {selectedFarmer.village}, {selectedFarmer.district}, {selectedFarmer.state} •{' '}
+                  {selectedFarmer.totalAcres} Acres Registered
+                </p>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] text-emerald-200 uppercase">Earnings / Pending Payout</div>
+                <div className="text-sm font-extrabold">
+                  ₹{selectedFarmer.totalEarnings.toLocaleString('en-IN')} / Due ₹
+                  {selectedFarmer.pendingPayment.toLocaleString('en-IN')}
+                </div>
+              </div>
+            </div>
+
             {/* Farms */}
             <div className="space-y-2">
               <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -1027,6 +1384,216 @@ export const FarmersPage: React.FC = () => {
             </div>
           </div>
         )}
+      </AdminModal>
+
+      {/* Register Supermarket Demand Modal */}
+      <AdminModal
+        isOpen={demandModalOpen}
+        onClose={() => setDemandModalOpen(false)}
+        title="Register Supermarket Buyer Demand"
+      >
+        <form onSubmit={handleCreateDemand} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-bold mb-1">Supermarket / Buyer *</label>
+            <select
+              required
+              value={demandForm.buyerId}
+              onChange={e => setDemandForm(f => ({ ...f, buyerId: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            >
+              <option value="">Select buyer...</option>
+              {buyers.map(b => (
+                <option key={b.id} value={b.id}>
+                  {b.businessName} ({b.city})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold mb-1">Requested Produce *</label>
+              <input
+                required
+                value={demandForm.productName}
+                onChange={e => setDemandForm(f => ({ ...f, productName: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Delivery Location *</label>
+              <input
+                required
+                value={demandForm.deliveryLocation}
+                onChange={e => setDemandForm(f => ({ ...f, deliveryLocation: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Quantity (kg) *</label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={demandForm.requiredQuantity}
+                onChange={e => setDemandForm(f => ({ ...f, requiredQuantity: Number(e.target.value) }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Required Date *</label>
+              <input
+                type="date"
+                required
+                value={demandForm.requiredDeliveryDate}
+                onChange={e => setDemandForm(f => ({ ...f, requiredDeliveryDate: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
+              Post Demand
+            </button>
+          </div>
+        </form>
+      </AdminModal>
+
+      {/* Match Farmer to Supermarket Demand Modal */}
+      <AdminModal
+        isOpen={Boolean(allocModalTarget)}
+        onClose={() => setAllocModalTarget(null)}
+        title={`Match Farmer: ${allocModalTarget?.item.productName || ''}`}
+        subtitle={allocModalTarget ? `Buyer: ${allocModalTarget.req.buyerName}` : ''}
+      >
+        {allocModalTarget && (
+          <form onSubmit={handleAllocateFarmer} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-bold mb-1">Select Partner Farmer *</label>
+              <select
+                required
+                value={allocForm.farmerId}
+                onChange={e => setAllocForm(f => ({ ...f, farmerId: e.target.value, cropRecordId: '' }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              >
+                <option value="">Choose farmer...</option>
+                {farmers.map(f => (
+                  <option key={f.id} value={f.id}>
+                    {f.name} ({f.district} • {f.verificationStatus})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Linked Crop Record (optional)</label>
+              <select
+                value={allocForm.cropRecordId}
+                onChange={e => setAllocForm(f => ({ ...f, cropRecordId: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              >
+                <option value="">General farmer supply</option>
+                {crops
+                  .filter(c => !allocForm.farmerId || c.farmerId === allocForm.farmerId)
+                  .map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.cropName} ({c.surplusKg} kg surplus)
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block font-bold mb-1">Allocated (kg) *</label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={allocForm.allocatedQuantityKg}
+                  onChange={e => setAllocForm(f => ({ ...f, allocatedQuantityKg: Number(e.target.value) }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Harvest Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={allocForm.targetHarvestDate}
+                  onChange={e => setAllocForm(f => ({ ...f, targetHarvestDate: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Delivery Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={allocForm.estimatedDeliveryDate}
+                  onChange={e => setAllocForm(f => ({ ...f, estimatedDeliveryDate: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
+                Allocate & Alert Farmer
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
+
+      {/* Send Alert to Farmer Portal Modal */}
+      <AdminModal
+        isOpen={alertModalOpen}
+        onClose={() => setAlertModalOpen(false)}
+        title="Dispatch Alert to Farmer Portal"
+        subtitle="Synchronizes directly into Farmer Alerts in the Farmer Application."
+      >
+        <form onSubmit={handleSendFarmerAlert} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-bold mb-1">Target Farmer (optional)</label>
+            <select
+              value={alertForm.farmerProfileId}
+              onChange={e => setAlertForm(f => ({ ...f, farmerProfileId: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            >
+              <option value="">All Registered Farmers (Broadcast)</option>
+              {farmers
+                .filter(f => Boolean(f.profileId))
+                .map(f => (
+                  <option key={f.id} value={f.profileId}>
+                    {f.name} ({f.district})
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-bold mb-1">Alert Title *</label>
+            <input
+              required
+              value={alertForm.title}
+              onChange={e => setAlertForm(f => ({ ...f, title: e.target.value }))}
+              placeholder="e.g. Urgent Cold Hub Tomato Intake Window"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            />
+          </div>
+          <div>
+            <label className="block font-bold mb-1">Message *</label>
+            <textarea
+              required
+              rows={3}
+              value={alertForm.message}
+              onChange={e => setAlertForm(f => ({ ...f, message: e.target.value }))}
+              placeholder="Write instructions for farmers..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
+              Send Farmer Alert
+            </button>
+          </div>
+        </form>
       </AdminModal>
     </div>
   );

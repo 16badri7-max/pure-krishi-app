@@ -499,3 +499,72 @@ export interface PlatformSettingsMap {
     require_admin_approval_for_stock: boolean;
   };
 }
+
+export interface BuyerRequirementItemRecord {
+  id: string;
+  requirementId: string;
+  productName: string;
+  category: string;
+  requiredQuantity: number;
+  unit: string;
+  frequency: string;
+  expectedPriceRange?: string;
+  qualityGrade: string;
+  organicRequirement: string;
+  requiredDeliveryDate: string;
+  allocatedFarmerQuantity: number;
+  status: 'Pending' | 'Sourced' | 'Partially Sourced' | 'Fulfilled';
+}
+
+export interface BuyerRequirementRecord {
+  id: string;
+  buyerId: string;
+  buyerName: string;
+  deliveryLocation: string;
+  additionalInstructions?: string;
+  status: 'Submitted' | 'Under Review' | 'Quoted' | 'Farmer Matched' | 'Fulfilled';
+  submittedAt: string;
+  items: BuyerRequirementItemRecord[];
+}
+
+export interface FarmerAllocationRecord {
+  id: string;
+  requirementItemId?: string;
+  cropRecordId?: string;
+  farmerId: string;
+  farmerName?: string;
+  productName?: string;
+  allocatedQuantityKg: number;
+  targetHarvestDate: string;
+  estimatedDeliveryDate: string;
+  status: 'Proposed' | 'Confirmed' | 'Cultivation Tracked' | 'Harvested & Dispatched';
+  createdAt: string;
+}
+
+export interface SupplyAgreementRecord {
+  id: string;
+  buyerId: string;
+  buyerName?: string;
+  productsSummary: string;
+  agreedQuantityMonthly: number;
+  unit: string;
+  estimatedValueMonthly: number;
+  deliveryFrequency: string;
+  qualityStandard: string;
+  startDate: string;
+  endDate: string;
+  paymentTerms: string;
+  deliveryLocation: string;
+  status: 'Draft' | 'Sent for Review' | 'Authorized & Signed' | 'Active' | 'Completed' | 'Terminated';
+}
+
+export interface SidebarLiveBadges {
+  pendingFarmers: number;
+  pendingProducts: number;
+  pendingStock: number;
+  activeOrders: number;
+  openComplaints: number;
+  pendingExperts: number;
+  supermarketDemands: number;
+  unreadNotifications: number;
+}

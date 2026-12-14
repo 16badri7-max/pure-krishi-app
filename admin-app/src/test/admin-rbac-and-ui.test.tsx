@@ -176,5 +176,7 @@ describe('Pure Krishi Admin RBAC & Security Matrix', () => {
     expect(screen.getByText('Financial')).toBeInTheDocument();
     expect(screen.getByText('Cold Storage')).toBeInTheDocument();
     expect(screen.getByText('Farmer Payouts')).toBeInTheDocument();
+    expect(screen.getByText('Demands & Contracts')).toBeInTheDocument();
+    expect(screen.getByText(/DEMAND-FIRST/i)).toBeInTheDocument();
   });
 });

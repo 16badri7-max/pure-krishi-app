@@ -125,19 +125,43 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Enterprise Command Dashboard"
-        subtitle="Real-time telemetry synchronized with Customer Marketplace, Farmer Portal, and PostgreSQL RLS."
-        actions={
+      {/* Pure Krishi Forest-Green Control Banner (matching Farmer Portal Hero Card) */}
+      <div className="bg-gradient-to-r from-[#176B45] to-[#104D35] rounded-3xl p-6 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-extrabold font-display tracking-tight">
+              {user?.name || 'Pure Krishi Control Centre'}
+            </h1>
+            <span className="bg-white/20 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase">
+              {(user?.role || 'admin').replace('_', ' ')}
+            </span>
+          </div>
+          <p className="text-xs text-emerald-100 mt-1">
+            Unified Demand-First Command • {data?.customersCount ?? 0} Customers • {data?.farmersCount ?? 0} Partner Farmers • {products.length} SKUs
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => navigate('/farmers?tab=demands')}
+            className="bg-amber-400 hover:bg-amber-300 text-stone-900 px-3.5 py-2 rounded-xl text-xs font-bold shadow-md transition-all"
+          >
+            + Match Buyer Demand
+          </button>
           <button
             onClick={() => void load()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#101C17] border border-slate-200 dark:border-emerald-900/60 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-emerald-950/50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#104D35] hover:bg-emerald-50 text-xs font-bold shadow-md"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh Sync</span>
           </button>
-        }
+        </div>
+      </div>
+
+      <PageHeader
+        title="Enterprise Command Dashboard"
+        subtitle="Real-time telemetry synchronized with Customer Marketplace, Farmer Portal, and PostgreSQL RLS."
       />
 
       {error && <FeedbackBanner feedback={{ type: 'error', message: error }} onDismiss={() => setError(null)} />}
@@ -283,6 +307,7 @@ export const DashboardPage: React.FC = () => {
                 ['Farms', '/farmers?tab=directory'],
                 ['Verify KYC', '/farmers?tab=verification'],
                 ['Crops & Harvest', '/farmers?tab=crops'],
+                ['Demands & Contracts', '/farmers?tab=demands'],
                 ['Submissions', '/farmers?tab=submissions'],
                 ['Orders & Payouts', '/farmers?tab=orders_payouts'],
               ].map(([label, to]) => (
