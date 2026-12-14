@@ -1,10 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, act } from '@testing-library/react';
 
-const { mockRpc, mockFrom, mockGetSession } = vi.hoisted(() => ({
-  mockRpc: vi.fn(),
-  mockFrom: vi.fn(),
-  mockGetSession: vi.fn(),
-}));
+const { mockRpc, mockFrom, mockGetSession, mockChannel, mockRemoveChannel, mockChannelHandlers } =
+  vi.hoisted(() => {
+    const handlers: Array<() => void> = [];
+    const ch = {
+      on: vi.fn((_ev: unknown, _filter: unknown, cb: () => void) => {
+        handlers.push(cb);
+        return ch;
+      }),
+      subscribe: vi.fn(() => ch),
+    };
+    return {
+      mockRpc: vi.fn(),
+      mockFrom: vi.fn(),
+      mockGetSession: vi.fn(),
+      mockChannel: vi.fn(() => ch),
+      mockRemoveChannel: vi.fn(),
+      mockChannelHandlers: handlers,
+    };
+  });
 
 vi.mock('../lib/supabase', () => ({
   backendApiUrl: '',
@@ -13,6 +28,8 @@ vi.mock('../lib/supabase', () => ({
   supabase: {
     rpc: mockRpc,
     from: mockFrom,
+    channel: mockChannel,
+    removeChannel: mockRemoveChannel,
     auth: {
       getSession: mockGetSession,
     },
@@ -20,6 +37,7 @@ vi.mock('../lib/supabase', () => ({
 }));
 
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 
 describe('Admin Cross-Portal Database Sync Workflows', () => {
   beforeEach(() => {
@@ -172,5 +190,46 @@ describe('Admin Cross-Portal Database Sync Workflows', () => {
     expect(mockFrom).toHaveBeenCalledWith('farmer_allocations');
     expect(mockFrom).toHaveBeenCalledWith('buyer_requirement_items');
     expect(mockFrom).toHaveBeenCalledWith('notifications');
+  });
+
+  it('invokes admin_set_farmer_marketplace_permission RPC to control supplier status separately from AI assistant', async () => {
+    await adminApi.setFarmerMarketplacePermission(
+      'farmer-456',
+      false,
+      'Pause commercial supply; keep AI assistant active',
+      null,
+    );
+
+    expect(mockRpc).toHaveBeenCalledWith('admin_set_farmer_marketplace_permission', {
+      p_farmer_id: 'farmer-456',
+      p_enabled: false,
+      p_notes: 'Pause commercial supply; keep AI assistant active',
+    });
+  });
+
+  it('subscribes Admin pages to Supabase Realtime tables and debounces change reloads', () => {
+    vi.useFakeTimers();
+    mockChannelHandlers.length = 0;
+    const onRefresh = vi.fn();
+
+    const Probe = () => {
+      useAdminRealtime(['farmers', 'customer_orders'], onRefresh);
+      return null;
+    };
+
+    const { unmount } = render(<Probe />);
+    expect(mockChannel).toHaveBeenCalledWith('pk-admin-rt-farmers|customer_orders');
+    expect(mockChannelHandlers.length).toBe(2);
+
+    act(() => {
+      mockChannelHandlers[0]();
+      mockChannelHandlers[1]();
+      vi.advanceTimersByTime(260);
+    });
+
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(mockRemoveChannel).toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });

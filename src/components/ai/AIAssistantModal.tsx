@@ -14,6 +14,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { useStore } from '../../services/useStore';
+import { centralApi } from '../../lib/centralApi';
 import { askGeminiAgronomy, AIResponseResult } from '../../services/gemini';
 import { AIMessage } from '../../types';
 
@@ -75,15 +76,17 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
 
       // If uncertain or flagged for review, escalate to Human Agronomist
       if (result.needsExpertReview) {
-        store.escalateToExpert(
-          state.currentUser.id,
-          state.currentUser.name,
-          state.currentUser.phone || '+91 94220 54321',
-          selectedCrop,
-          userQuestion,
-          result.reply,
-          result.confidenceScore
-        );
+        const activeFarmer =
+          state.farmers.find(f => f.email === state.currentUser.email || f.profileId === state.currentUser.id);
+        await centralApi.submitExpertReview({
+          farmerId: activeFarmer?.id || state.currentUser.id,
+          farmerName: state.currentUser.name,
+          farmerPhone: state.currentUser.phone || '+91 94220 54321',
+          cropName: selectedCrop,
+          question: userQuestion,
+          aiSuggestedAnswer: result.reply,
+          confidenceScore: result.confidenceScore,
+        });
         setRecentEscalationMsg(`Confidence evaluated at ${result.confidenceScore}%. This consultation has been automatically escalated to Dr. M. S. Swaminathan (Chief Agronomist) for human secondary review.`);
       }
     } catch (err) {

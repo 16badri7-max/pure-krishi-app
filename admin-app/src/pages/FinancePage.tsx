@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
 import {
@@ -101,6 +102,8 @@ export const FinancePage: React.FC = () => {
   useEffect(() => {
     void load();
   }, []);
+
+  useAdminRealtime(['payments', 'expenses', 'customer_orders', 'b2b_orders', 'farmers'], load);
 
   const customerCheckoutPayments = useMemo(
     () => payments.filter(p => p.entityType === 'Customer Checkout' || p.entityType === 'Customer Refund'),

@@ -470,6 +470,10 @@ export const adminApi = {
       soilType: String(f.soil_type),
       soilPh: f.soil_ph != null ? Number(f.soil_ph) : undefined,
       organicCarbonPercentage: f.organic_carbon_percentage != null ? Number(f.organic_carbon_percentage) : undefined,
+      soilTestLab: f.soil_test_lab ? String(f.soil_test_lab) : undefined,
+      soilTestDate: f.soil_test_date ? String(f.soil_test_date) : undefined,
+      soilNpkSummary: f.soil_npk_summary ? String(f.soil_npk_summary) : undefined,
+      soilTestNotes: f.soil_test_notes ? String(f.soil_test_notes) : undefined,
       verificationStatus: f.verification_status || 'Pending Verification',
       latitude: Number(f.latitude ?? 0),
       longitude: Number(f.longitude ?? 0),
@@ -531,6 +535,8 @@ export const adminApi = {
       verifiedBy: r.verified_by ? String(r.verified_by) : undefined,
       verifiedAt: r.verified_at ? String(r.verified_at) : undefined,
       kycDocumentUrl: r.kyc_document_url ? String(r.kyc_document_url) : undefined,
+      marketplaceEnabled: r.marketplace_enabled !== false,
+      aiAssistantEnabled: r.ai_assistant_enabled !== false,
       createdAt: String(r.created_at),
       farms: farms.filter(f => f.farmerId === r.id),
       crops: crops.filter(c => c.farmerId === r.id),
@@ -579,6 +585,28 @@ export const adminApi = {
     const { data, error } = await sb.rpc('admin_verify_farmer', {
       p_farmer_id: farmerId,
       p_decision: decision,
+      p_notes: notes || null,
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  },
+
+  async setFarmerMarketplacePermission(
+    farmerId: string,
+    enabled: boolean,
+    notes: string,
+    token: string | null,
+  ) {
+    const viaBackend = await callBackendJson(`/admin/farmers/${farmerId}/marketplace`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled, notes }),
+    }).catch(() => null);
+    if (viaBackend) return viaBackend;
+
+    const sb = requireSupabase();
+    const { data, error } = await sb.rpc('admin_set_farmer_marketplace_permission', {
+      p_farmer_id: farmerId,
+      p_enabled: enabled,
       p_notes: notes || null,
     });
     if (error) throw new Error(error.message);

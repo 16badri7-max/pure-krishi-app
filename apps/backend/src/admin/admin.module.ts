@@ -23,6 +23,7 @@ import {
   AdjustInventoryDto,
   CancelRefundOrderDto,
   CreateProductBatchDto,
+  SetMarketplacePermissionDto,
   UpdateCustomerStatusDto,
   UpdateOrderStatusDto,
   UpdateUserRoleDto,
@@ -236,6 +237,22 @@ export class AdminService {
     const { data, error } = await client.rpc('admin_verify_farmer', {
       p_farmer_id: id,
       p_decision: body.decision,
+      p_notes: body.notes || null,
+      p_admin_id: actor.userId || null,
+    });
+    if (error) throw new BadRequestException(error.message);
+    return data;
+  }
+
+  async setFarmerMarketplacePermission(
+    id: string,
+    body: { enabled: boolean; notes?: string },
+    actor: any,
+  ) {
+    const client = this.requireClient(actor.sbToken);
+    const { data, error } = await client.rpc('admin_set_farmer_marketplace_permission', {
+      p_farmer_id: id,
+      p_enabled: body.enabled,
       p_notes: body.notes || null,
       p_admin_id: actor.userId || null,
     });
@@ -719,6 +736,16 @@ export class AdminController {
   @Post('farmers/:id/verify')
   verifyFarmer(@Param('id') id: string, @Body() body: VerifyFarmerDto, @Req() req: any) {
     return this.adminService.verifyFarmer(id, body, req.user);
+  }
+
+  @Roles('super_admin', 'operations_admin')
+  @Patch('farmers/:id/marketplace')
+  setFarmerMarketplacePermission(
+    @Param('id') id: string,
+    @Body() body: SetMarketplacePermissionDto,
+    @Req() req: any,
+  ) {
+    return this.adminService.setFarmerMarketplacePermission(id, body, req.user);
   }
 
   @Roles('super_admin', 'operations_admin', 'agricultural_expert', 'expert')

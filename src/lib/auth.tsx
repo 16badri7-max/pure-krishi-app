@@ -7,7 +7,7 @@ import {
   signOutSupabase,
   supabase,
 } from './supabase';
-import { setBackendToken } from './centralApi';
+import { centralApi, setBackendToken } from './centralApi';
 import { store } from '../services/store';
 import type { UserProfile, UserRole } from '../types';
 
@@ -210,6 +210,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error('Access denied: Only authorized Admin accounts in Supabase profiles can access the Admin Centre.');
       }
       commitSession(profile);
+      if (profile.role === 'farmer') {
+        void centralApi.registerFarmerProfile({
+          profileId: profile.id,
+          name: profile.name,
+          email: profile.email,
+          phone: profile.phone,
+        }).catch(() => {});
+      }
       return profile;
     }
 
@@ -294,6 +302,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // STRICT SECURITY: Public registration NEVER grants admin roles
     const safeRole: 'customer' | 'farmer' = params.role === 'farmer' ? 'farmer' : 'customer';
     const cleanEmail = params.email.trim().toLowerCase();
+    let registeredUserId = '';
 
     if (centralBackendUrl) {
       const res = await fetch(`${centralBackendUrl.replace(/\/$/, '')}/api/v1/auth/register`, {
@@ -304,6 +313,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: cleanEmail,
           password: params.password,
           role: safeRole,
+          phone: params.phone,
+          village: params.village,
+          district: params.district,
+          state: params.state,
+          totalAcres: params.totalAcres,
+          farmingPractices: params.farmingPractices,
         }),
       });
       if (!res.ok) {
@@ -311,8 +326,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       const data = await res.json();
       setBackendToken(data.access_token);
+      registeredUserId = data.user?.id || '';
     } else if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password: params.password,
         options: {
@@ -324,23 +340,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
       if (error) throw new Error(error.message);
+      registeredUserId = data.user?.id || '';
     }
 
     if (safeRole === 'farmer') {
-      const newFarmer = store.addFarmer({
-        name: params.name.trim(),
-        phone: params.phone || '+91 90000 00000',
-        email: cleanEmail,
-        village: params.village || 'Dindori',
-        district: params.district || 'Nashik',
-        state: params.state || 'Maharashtra',
-        totalAcres: params.totalAcres || 4,
-        farmingPractices: params.farmingPractices || 'Certified Organic (NPOP)',
-        mainCrops: ['Vegetables'],
-        farms: [],
-      });
+      const remoteFarmer = await centralApi
+        .registerFarmerProfile({
+          profileId: registeredUserId || undefined,
+          name: params.name.trim(),
+          email: cleanEmail,
+          phone: params.phone,
+          village: params.village,
+          district: params.district,
+          state: params.state,
+          totalAcres: params.totalAcres,
+          farmingPractices: params.farmingPractices,
+        })
+        .catch(() => null);
+
+      const newFarmer =
+        remoteFarmer ||
+        store.addFarmer({
+          name: params.name.trim(),
+          phone: params.phone || '+91 90000 00000',
+          email: cleanEmail,
+          village: params.village || 'Dindori',
+          district: params.district || 'Nashik',
+          state: params.state || 'Maharashtra',
+          totalAcres: params.totalAcres || 4,
+          farmingPractices: params.farmingPractices || 'Certified Organic (NPOP)',
+          mainCrops: ['Vegetables'],
+          farms: [],
+        });
       const profile: UserProfile = {
-        id: newFarmer.id,
+        id: registeredUserId || newFarmer.profileId || newFarmer.id,
         email: cleanEmail,
         name: newFarmer.name,
         phone: newFarmer.phone,
@@ -354,7 +387,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const custProfile: UserProfile = {
-      id: `usr-cust-${Date.now().toString().slice(-4)}`,
+      id: registeredUserId || `usr-cust-${Date.now().toString().slice(-4)}`,
       email: cleanEmail,
       name: params.name.trim(),
       phone: params.phone || '+91 98200 44556',

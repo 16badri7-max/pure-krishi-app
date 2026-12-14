@@ -84,6 +84,10 @@ export interface FarmRecord {
   soilType: string;
   soilPh?: number;
   organicCarbonPercentage?: number;
+  soilTestLab?: string;
+  soilTestDate?: string;
+  soilNpkSummary?: string;
+  soilTestNotes?: string;
   verificationStatus:
     | 'Verified by Pure Krishi'
     | 'Inspection Scheduled'
@@ -149,6 +153,8 @@ export interface FarmerRecord {
   verifiedBy?: string;
   verifiedAt?: string;
   kycDocumentUrl?: string;
+  marketplaceEnabled?: boolean;
+  aiAssistantEnabled?: boolean;
   createdAt: string;
   farms?: FarmRecord[];
   crops?: CropRecord[];

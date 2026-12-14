@@ -84,4 +84,96 @@ export class OrdersService {
     if (order) order.status = status;
     return order;
   }
+
+  async listCustomerFeedback(user: { userId: string; role: string; sbToken?: string }) {
+    const client = this.supabaseService.getClientForUser(user.sbToken);
+    if (!client) return [];
+    let query = client.from('customer_feedback').select('*').order('created_at', { ascending: false });
+    if (!['super_admin', 'operations_admin'].includes(user.role)) {
+      query = query.eq('customer_id', user.userId);
+    }
+    const { data, error } = await query;
+    if (error) throw new BadRequestException(error.message);
+    return data || [];
+  }
+
+  async createCustomerFeedback(body: any, user: { userId: string; email: string; sbToken?: string }) {
+    const client = this.supabaseService.getClientForUser(user.sbToken);
+    if (!client) throw new BadRequestException('Supabase is not configured');
+
+    const { data, error } = await client
+      .from('customer_feedback')
+      .insert({
+        customer_id: user.userId,
+        customer_name: body.customerName || user.email,
+        customer_email: body.customerEmail || user.email,
+        customer_phone: body.customerPhone || null,
+        order_id: body.orderId || null,
+        product_id: body.productId || null,
+        feedback_type: body.feedbackType || 'feedback',
+        rating: body.rating != null ? Number(body.rating) : null,
+        subject: body.subject || 'Customer Support Request',
+        message: body.message,
+        priority: body.priority || 'medium',
+        status: 'open',
+      })
+      .select()
+      .single();
+    if (error) throw new BadRequestException(error.message);
+
+    await client.from('notifications').insert({
+      recipient_role: 'super_admin',
+      type: 'alert',
+      title: `Customer ${body.feedbackType || 'Support'}: ${body.subject || 'New Ticket'}`,
+      message: `${body.customerName || user.email}: ${body.message}`,
+    });
+
+    return data;
+  }
+
+  async requestOrderCancellation(
+    orderId: string,
+    body: { reason: string; customerName?: string; customerPhone?: string },
+    user: { userId: string; email: string; sbToken?: string },
+  ) {
+    const client = this.supabaseService.getClientForUser(user.sbToken);
+    if (!client) throw new BadRequestException('Supabase is not configured');
+
+    const { data: order, error: ordErr } = await client
+      .from('customer_orders')
+      .select('id, order_number, customer_id, customer_name, status, total_amount')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (ordErr || !order) throw new BadRequestException('Order not found');
+    if (order.customer_id !== user.userId) {
+      throw new BadRequestException('Unauthorized: You can only request cancellation on your own orders');
+    }
+
+    const { data: ticket, error } = await client
+      .from('customer_feedback')
+      .insert({
+        customer_id: user.userId,
+        customer_name: body.customerName || order.customer_name || user.email,
+        customer_email: user.email,
+        customer_phone: body.customerPhone || null,
+        order_id: orderId,
+        feedback_type: 'refund_request',
+        subject: `Cancellation / Refund Request for ${order.order_number || orderId.slice(0, 8)}`,
+        message: body.reason || 'Customer requested order cancellation and refund review.',
+        priority: 'high',
+        status: 'open',
+      })
+      .select()
+      .single();
+    if (error) throw new BadRequestException(error.message);
+
+    await client.from('notifications').insert({
+      recipient_role: 'super_admin',
+      type: 'order',
+      title: `Cancellation Requested: ${order.order_number || orderId.slice(0, 8)}`,
+      message: `${order.customer_name} requested cancellation/refund (INR ${order.total_amount}): ${body.reason}`,
+    });
+
+    return ticket;
+  }
 }

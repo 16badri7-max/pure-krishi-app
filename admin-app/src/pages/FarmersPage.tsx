@@ -21,6 +21,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
 import {
@@ -179,6 +180,52 @@ export const FarmersPage: React.FC = () => {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  useAdminRealtime(
+    [
+      'farmers',
+      'farms',
+      'crops',
+      'harvest_batches',
+      'buyer_requirements',
+      'buyer_requirement_items',
+      'farmer_allocations',
+      'farmer_product_submissions',
+      'stock_submissions',
+      'quality_inspections',
+      'payments',
+      'notifications',
+    ],
+    loadAll,
+  );
+
+  const handleToggleMarketplacePermission = async (farmer: FarmerRecord) => {
+    if (!canVerify) return;
+    const nextEnabled = farmer.marketplaceEnabled === false;
+    try {
+      await adminApi.setFarmerMarketplacePermission(
+        farmer.id,
+        nextEnabled,
+        nextEnabled
+          ? 'Re-enabled commercial marketplace supplier access.'
+          : 'Commercial supply paused by Admin (AI Agronomy Assistant remains active).',
+        accessToken,
+      );
+      setFarmers(prev =>
+        prev.map(item => (item.id === farmer.id ? { ...item, marketplaceEnabled: nextEnabled } : item)),
+      );
+      setSelectedFarmer(prev => (prev?.id === farmer.id ? { ...prev, marketplaceEnabled: nextEnabled } : prev));
+      setBanner({
+        type: 'success',
+        message: `${farmer.name} commercial supplier access ${nextEnabled ? 'enabled' : 'paused'} (AI assistant untouched).`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to update supplier permission',
+      });
+    }
+  };
 
   const filteredFarmers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -566,26 +613,45 @@ export const FarmersPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge
-                        tone={
-                          f.verificationStatus === 'approved'
-                            ? 'emerald'
-                            : f.verificationStatus === 'rejected'
-                            ? 'rose'
-                            : 'amber'
-                        }
-                      >
-                        {f.verificationStatus}
-                      </StatusBadge>
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusBadge
+                          tone={
+                            f.verificationStatus === 'approved'
+                              ? 'emerald'
+                              : f.verificationStatus === 'rejected'
+                              ? 'rose'
+                              : 'amber'
+                          }
+                        >
+                          {f.verificationStatus}
+                        </StatusBadge>
+                        <StatusBadge tone={f.marketplaceEnabled === false ? 'rose' : 'sky'}>
+                          {f.marketplaceEnabled === false ? 'Supply Paused (AI Active)' : 'Supplier Enabled'}
+                        </StatusBadge>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => setSelectedFarmer(f)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-emerald-950/60 hover:bg-emerald-50 dark:hover:bg-emerald-900 text-slate-700 dark:text-emerald-300 font-bold"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Inspect</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {canVerify && (
+                          <button
+                            onClick={() => void handleToggleMarketplacePermission(f)}
+                            className={`px-2 py-1.5 rounded-lg font-bold text-[11px] border ${
+                              f.marketplaceEnabled === false
+                                ? 'border-emerald-300 text-emerald-700 bg-emerald-50'
+                                : 'border-amber-300 text-amber-800 bg-amber-50'
+                            }`}
+                          >
+                            {f.marketplaceEnabled === false ? 'Enable Supply' : 'Pause Supply'}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setSelectedFarmer(f)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-emerald-950/60 hover:bg-emerald-50 dark:hover:bg-emerald-900 text-slate-700 dark:text-emerald-300 font-bold"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Inspect</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1175,6 +1241,23 @@ export const FarmersPage: React.FC = () => {
                   {selectedFarmer.village}, {selectedFarmer.district}, {selectedFarmer.state} •{' '}
                   {selectedFarmer.totalAcres} Acres Registered
                 </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <span className="bg-white/20 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    AI Agronomy Assistant: Always Active
+                  </span>
+                  <span className="bg-white/20 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    {selectedFarmer.marketplaceEnabled === false ? 'Marketplace Supply: Paused' : 'Marketplace Supply: Active'}
+                  </span>
+                  {canVerify && (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleMarketplacePermission(selectedFarmer)}
+                      className="bg-white text-[#104D35] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full hover:bg-emerald-50"
+                    >
+                      {selectedFarmer.marketplaceEnabled === false ? 'Enable Supplier Access' : 'Pause Supplier Access'}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="text-right">
                 <div className="text-[10px] text-emerald-200 uppercase">Earnings / Pending Payout</div>
@@ -1220,6 +1303,12 @@ export const FarmersPage: React.FC = () => {
                       <p className="text-slate-500">
                         {farm.farmingPractice} • {farm.waterSource}
                       </p>
+                      {(farm.soilNpkSummary || farm.soilTestLab || farm.soilTestDate) && (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                          Soil Report: {farm.soilNpkSummary || 'Logged'} {farm.soilTestLab ? `• ${farm.soilTestLab}` : ''}{' '}
+                          {farm.soilTestDate ? `(${farm.soilTestDate})` : ''}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>

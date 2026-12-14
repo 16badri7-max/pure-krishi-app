@@ -4,6 +4,7 @@ import { LogIn, UserPlus, LogOut, ShoppingBag, ArrowLeft } from 'lucide-react';
 import { CustomerMarketplace } from '../components/marketplace/CustomerMarketplace';
 import { useAuth } from '../lib/auth';
 import { centralApi } from '../lib/centralApi';
+import { subscribeCustomerRealtime } from '../lib/realtime';
 import { Modal } from '../components/common/Modal';
 import { useStore } from '../services/useStore';
 import logoImg from '../assets/logo.jpg';
@@ -23,10 +24,28 @@ export const CustomerApp: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Sync approved products from Central API / Supabase on load
+  // Sync approved products, customer orders, and live Supabase Realtime updates
   useEffect(() => {
     void centralApi.getApprovedCatalogue().catch(() => {});
-  }, []);
+    if (isAuthenticated && user?.role === 'customer') {
+      void centralApi.syncCustomerOrders().catch(() => {});
+    }
+    const unsubscribe = subscribeCustomerRealtime({
+      customerId: user?.id,
+      onCatalogueChanged: () => {
+        void centralApi.getApprovedCatalogue().catch(() => {});
+      },
+      onOrdersChanged: () => {
+        if (isAuthenticated && user?.role === 'customer') {
+          void centralApi.syncCustomerOrders().catch(() => {});
+        }
+      },
+      onFeedbackOrNotificationsChanged: () => {
+        window.dispatchEvent(new Event('pk-customer-feedback-refresh'));
+      },
+    });
+    return unsubscribe;
+  }, [isAuthenticated, user?.id, user?.role]);
 
   // Ensure Customer app operates strictly in customer scope when unauthenticated or browsing
   useEffect(() => {

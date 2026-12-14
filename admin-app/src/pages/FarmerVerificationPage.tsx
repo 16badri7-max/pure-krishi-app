@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { UserCheck, CheckCircle2, XCircle, Clock, MapPin, ShieldCheck } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
 import {
@@ -44,6 +45,33 @@ export const FarmerVerificationPage: React.FC = () => {
   useEffect(() => {
     void load();
   }, []);
+
+  useAdminRealtime(['farmers', 'farms', 'profiles'], load);
+
+  const handleToggleMarketplace = async (farmer: FarmerRecord) => {
+    if (!canVerify) return;
+    const nextEnabled = farmer.marketplaceEnabled === false;
+    try {
+      await adminApi.setFarmerMarketplacePermission(
+        farmer.id,
+        nextEnabled,
+        nextEnabled
+          ? 'Commercial supplier permission enabled by Admin.'
+          : 'Commercial supplier permission paused; AI assistant remains active.',
+        accessToken,
+      );
+      setBanner({
+        type: 'success',
+        message: `${farmer.name} supplier permission set to ${nextEnabled ? 'Enabled' : 'Paused'}.`,
+      });
+      await load();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to update marketplace permission',
+      });
+    }
+  };
 
   const visibleFarmers = farmers.filter(f => {
     if (filter === 'pending_queue') {
@@ -189,6 +217,9 @@ export const FarmerVerificationPage: React.FC = () => {
                       {farmer.verificationStatus.replace('_', ' ')}
                     </StatusBadge>
                     <StatusBadge tone="slate">{farmer.accountStatus}</StatusBadge>
+                    <StatusBadge tone={farmer.marketplaceEnabled === false ? 'rose' : 'sky'}>
+                      {farmer.marketplaceEnabled === false ? 'Supply Paused (AI Active)' : 'Supplier Enabled'}
+                    </StatusBadge>
                   </div>
                   <div className="text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-3">
                     <span className="inline-flex items-center gap-1">
@@ -208,6 +239,16 @@ export const FarmerVerificationPage: React.FC = () => {
 
                 {canVerify && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => void handleToggleMarketplace(farmer)}
+                      className={`px-3 py-1.5 rounded-xl border font-bold ${
+                        farmer.marketplaceEnabled === false
+                          ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                          : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {farmer.marketplaceEnabled === false ? 'Enable Supplier' : 'Pause Supplier'}
+                    </button>
                     <button
                       onClick={() => handleOpenDecision(farmer, 'under_review')}
                       className="px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-bold hover:bg-amber-50 dark:hover:bg-amber-950/40"
@@ -270,7 +311,13 @@ export const FarmerVerificationPage: React.FC = () => {
                       {farm.village}, {farm.district}, {farm.state}
                     </td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                      {farm.soilType} • {farm.waterSource}
+                      <div>{farm.soilType} • {farm.waterSource}</div>
+                      {(farm.soilPh != null || farm.soilNpkSummary || farm.soilTestLab) && (
+                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                          pH {farm.soilPh ?? 'N/A'} {farm.soilNpkSummary ? `• ${farm.soilNpkSummary}` : ''}{' '}
+                          {farm.soilTestLab ? `(${farm.soilTestLab})` : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge

@@ -20,7 +20,15 @@ ALTER TABLE farmers ADD COLUMN IF NOT EXISTS verification_notes  TEXT;
 ALTER TABLE farmers ADD COLUMN IF NOT EXISTS verified_by         UUID REFERENCES profiles(id) ON DELETE SET NULL;
 ALTER TABLE farmers ADD COLUMN IF NOT EXISTS verified_at         TIMESTAMPTZ;
 ALTER TABLE farmers ADD COLUMN IF NOT EXISTS kyc_document_url    TEXT;
+ALTER TABLE farmers ADD COLUMN IF NOT EXISTS marketplace_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE farmers ADD COLUMN IF NOT EXISTS ai_assistant_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE farmers ADD COLUMN IF NOT EXISTS updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+-- Soil testing metadata columns on farms (additive)
+ALTER TABLE farms ADD COLUMN IF NOT EXISTS soil_test_lab    TEXT;
+ALTER TABLE farms ADD COLUMN IF NOT EXISTS soil_test_date   DATE;
+ALTER TABLE farms ADD COLUMN IF NOT EXISTS soil_npk_summary TEXT;
+ALTER TABLE farms ADD COLUMN IF NOT EXISTS soil_test_notes  TEXT;
 
 -- Set default for newly inserted farmers to 'pending' while preserving existing rows
 ALTER TABLE farmers ALTER COLUMN verification_status SET DEFAULT 'pending';
@@ -498,6 +506,78 @@ CREATE POLICY "expert_reviews_farmer_select" ON expert_reviews
     OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin', 'agricultural_expert', 'expert'])
   );
 
+-- Allow ANY active farmer (even non-suppliers) to submit AI/Expert support requests
+DROP POLICY IF EXISTS "expert_reviews_farmer_insert" ON expert_reviews;
+CREATE POLICY "expert_reviews_farmer_insert" ON expert_reviews
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    farmer_id IS NULL
+    OR farmer_id IN (SELECT id FROM farmers WHERE profile_id = (SELECT auth.uid()))
+    OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin', 'agricultural_expert', 'expert'])
+  );
+
+-- Farmers can inspect Supermarket Demands & manage their own demand allocations
+DROP POLICY IF EXISTS "buyer_requirements_farmer_select" ON buyer_requirements;
+CREATE POLICY "buyer_requirements_farmer_select" ON buyer_requirements
+  FOR SELECT TO authenticated
+  USING (
+    private.current_active_role() = 'farmer'
+    OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin', 'agricultural_expert', 'expert'])
+  );
+
+DROP POLICY IF EXISTS "buyer_req_items_farmer_select" ON buyer_requirement_items;
+CREATE POLICY "buyer_req_items_farmer_select" ON buyer_requirement_items
+  FOR SELECT TO authenticated
+  USING (
+    private.current_active_role() = 'farmer'
+    OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin', 'agricultural_expert', 'expert'])
+  );
+
+DROP POLICY IF EXISTS "farmer_allocations_farmer_or_admin" ON farmer_allocations;
+CREATE POLICY "farmer_allocations_farmer_or_admin" ON farmer_allocations
+  FOR ALL TO authenticated
+  USING (
+    farmer_id IN (SELECT id FROM farmers WHERE profile_id = (SELECT auth.uid()))
+    OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin', 'agricultural_expert', 'expert'])
+  )
+  WITH CHECK (
+    (
+      farmer_id IN (SELECT id FROM farmers WHERE profile_id = (SELECT auth.uid()) AND marketplace_enabled = TRUE)
+    )
+    OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin'])
+  );
+
+-- Restrict commercial product & stock submissions if Admin explicitly revokes supplier permission
+DROP POLICY IF EXISTS "fps_farmer_insert" ON farmer_product_submissions;
+CREATE POLICY "fps_farmer_insert" ON farmer_product_submissions
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    (
+      submitted_by = (SELECT auth.uid())
+      AND NOT EXISTS (
+        SELECT 1 FROM farmers f
+        WHERE f.profile_id = (SELECT auth.uid())
+          AND f.marketplace_enabled = FALSE
+      )
+    )
+    OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin'])
+  );
+
+DROP POLICY IF EXISTS "ss_farmer_insert" ON stock_submissions;
+CREATE POLICY "ss_farmer_insert" ON stock_submissions
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    (
+      submitted_by = (SELECT auth.uid())
+      AND NOT EXISTS (
+        SELECT 1 FROM farmers f
+        WHERE f.profile_id = (SELECT auth.uid())
+          AND f.marketplace_enabled = FALSE
+      )
+    )
+    OR private.is_admin_staff(ARRAY['super_admin', 'operations_admin', 'warehouse_staff'])
+  );
+
 DROP POLICY IF EXISTS "expert_reviews_expert_update" ON expert_reviews;
 CREATE POLICY "expert_reviews_expert_update" ON expert_reviews
   FOR UPDATE TO authenticated
@@ -937,6 +1017,7 @@ BEGIN
   UPDATE farmers SET
     verification_status = p_decision,
     account_status      = v_acct_status,
+    marketplace_enabled = CASE WHEN p_decision = 'rejected' THEN FALSE WHEN p_decision = 'approved' THEN TRUE ELSE marketplace_enabled END,
     verification_notes  = p_notes,
     verified_by         = v_admin_id,
     verified_at         = CASE WHEN p_decision IN ('approved', 'rejected') THEN NOW() ELSE NULL END,
@@ -944,8 +1025,9 @@ BEGIN
   WHERE id = p_farmer_id;
 
   IF v_farmer.profile_id IS NOT NULL THEN
+    -- Keep farmer profile 'active' so farmers can always use AI Agriculture Assistant independently even if supplier status is rejected/pending
     UPDATE profiles SET
-      status     = CASE WHEN p_decision = 'approved' THEN 'active' WHEN p_decision = 'rejected' THEN 'suspended' ELSE 'pending' END,
+      status     = 'active',
       updated_at = NOW()
     WHERE id = v_farmer.profile_id;
 
@@ -957,6 +1039,7 @@ BEGIN
       'Farmer Verification ' || INITCAP(REPLACE(p_decision, '_', ' ')),
       CASE
         WHEN p_decision = 'approved' THEN 'Your farmer profile and verification have been approved. You can now submit products to the marketplace.'
+        WHEN p_decision = 'rejected' THEN COALESCE('Commercial supplier onboarding not approved (' || p_notes || '). You can continue using the AI Agriculture Assistant independently.', 'Commercial supplier onboarding was not approved. AI Agriculture Assistant remains active.')
         ELSE COALESCE('Verification note: ' || p_notes, 'Your farmer verification status is now ' || p_decision)
       END,
       '/farmer'
@@ -1160,6 +1243,94 @@ BEGIN
   );
 END;
 $$;
+
+-- New RPC: Independent Marketplace Supplier Permission Toggle (keeps AI Assistant independent)
+CREATE OR REPLACE FUNCTION public.admin_set_farmer_marketplace_permission(
+  p_farmer_id UUID,
+  p_enabled   BOOLEAN,
+  p_notes     TEXT DEFAULT NULL,
+  p_admin_id  UUID DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_is_service  BOOLEAN := current_setting('role', TRUE) IN ('service_role', 'postgres');
+  v_admin_id    UUID := CASE WHEN v_is_service THEN COALESCE(p_admin_id, (SELECT auth.uid())) ELSE (SELECT auth.uid()) END;
+  v_caller_role TEXT := COALESCE(private.current_active_role(), 'super_admin');
+  v_farmer      RECORD;
+BEGIN
+  IF NOT v_is_service AND NOT private.is_admin_staff(ARRAY['super_admin', 'operations_admin']) THEN
+    RAISE EXCEPTION 'Forbidden: only Admin can manage supplier marketplace permissions';
+  END IF;
+
+  SELECT * INTO v_farmer FROM farmers WHERE id = p_farmer_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Farmer not found: %', p_farmer_id; END IF;
+
+  UPDATE farmers SET
+    marketplace_enabled = p_enabled,
+    verification_notes  = COALESCE(NULLIF(TRIM(p_notes), ''), verification_notes),
+    updated_at          = NOW()
+  WHERE id = p_farmer_id;
+
+  IF v_farmer.profile_id IS NOT NULL THEN
+    INSERT INTO notifications (recipient_id, recipient_role, type, title, message, link)
+    VALUES (
+      v_farmer.profile_id,
+      'farmer',
+      'verification',
+      CASE WHEN p_enabled THEN 'Supplier Marketplace Access Enabled' ELSE 'Supplier Marketplace Access Paused' END,
+      CASE
+        WHEN p_enabled THEN 'Admin enabled your commercial supplier permissions. You may submit products & stock.'
+        ELSE COALESCE('Commercial supplier submissions paused: ' || p_notes || '. AI Agriculture Assistant remains available.', 'Commercial supplier submissions paused. AI Agriculture Assistant remains available.')
+      END,
+      '/farmer'
+    );
+  END IF;
+
+  INSERT INTO audit_logs (user_id, actor_role, action, entity_type, entity_id, old_values, new_values)
+  VALUES (
+    v_admin_id, v_caller_role,
+    'ADMIN_FARMER_MARKETPLACE_PERMISSION',
+    'farmers', p_farmer_id::TEXT,
+    jsonb_build_object('marketplace_enabled', v_farmer.marketplace_enabled),
+    jsonb_build_object('marketplace_enabled', p_enabled, 'notes', p_notes)
+  );
+
+  RETURN jsonb_build_object('farmer_id', p_farmer_id, 'marketplace_enabled', p_enabled);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 10. REALTIME PUBLICATION FOR ALL SHARED ECOSYSTEM TABLES
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  tbl TEXT;
+  tbls TEXT[] := ARRAY[
+    'profiles', 'farmers', 'farms', 'crops', 'harvest_batches',
+    'products', 'product_categories', 'farmer_product_submissions', 'stock_submissions',
+    'customer_orders', 'customer_order_items', 'payments', 'customer_feedback',
+    'expert_reviews', 'notifications', 'buyer_requirements', 'buyer_requirement_items',
+    'farmer_allocations', 'warehouses', 'warehouse_inventory', 'inventory_movements'
+  ];
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    FOREACH tbl IN ARRAY tbls LOOP
+      IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = tbl
+      ) AND NOT EXISTS (
+        SELECT 1 FROM pg_publication_tables
+        WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = tbl
+      ) THEN
+        EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+      END IF;
+    END LOOP;
+  END IF;
+END $$;
 
 -- =============================================================================
 -- END OF 002_admin_rbac_and_features.sql

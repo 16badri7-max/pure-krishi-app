@@ -11,6 +11,7 @@ import {
   PackageCheck,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
 import {
@@ -88,6 +89,8 @@ export const InventoryPage: React.FC = () => {
   useEffect(() => {
     void load();
   }, []);
+
+  useAdminRealtime(['inventory', 'inventory_movements', 'stock_submissions', 'warehouses', 'customer_orders'], load);
 
   const handleStockDecision = async (sub: StockSubmission, decision: 'approved' | 'rejected') => {
     if (!canAdjust) return;

@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
 import {
@@ -121,6 +122,13 @@ export const WarehousesPage: React.FC = () => {
   useEffect(() => {
     if (canView) void load();
   }, [canView]);
+
+  useAdminRealtime(
+    ['warehouses', 'inventory', 'inventory_movements', 'stock_submissions', 'customer_orders'],
+    () => {
+      if (canView) void load();
+    },
+  );
 
   const coldStorageHubs = useMemo(
     () => warehouses.filter(w => w.coldStorageAvailable),

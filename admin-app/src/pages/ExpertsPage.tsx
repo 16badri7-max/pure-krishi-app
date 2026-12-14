@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { GraduationCap, Bot, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
 import {
@@ -46,6 +47,8 @@ export const ExpertsPage: React.FC = () => {
   useEffect(() => {
     void load();
   }, []);
+
+  useAdminRealtime(['expert_reviews', 'quality_inspections', 'profiles'], load);
 
   const openResolve = (rev: ExpertReviewCase) => {
     setSelectedReview(rev);

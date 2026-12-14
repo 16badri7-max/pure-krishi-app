@@ -30,6 +30,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { hasModulePermission } from '../lib/rbac';
 import { DataCard, FeedbackBanner, KpiCard, PageHeader, StatusBadge } from '../components/ui/Primitives';
@@ -86,6 +87,23 @@ export const DashboardPage: React.FC = () => {
   useEffect(() => {
     void load();
   }, []);
+
+  useAdminRealtime(
+    [
+      'profiles',
+      'farmers',
+      'farms',
+      'products',
+      'customer_orders',
+      'payments',
+      'farmer_product_submissions',
+      'stock_submissions',
+      'customer_feedback',
+      'expert_reviews',
+      'warehouses',
+    ],
+    load,
+  );
 
   const orders = data?.orders || [];
   const products = data?.products || [];

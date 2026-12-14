@@ -19,6 +19,21 @@ export class OrdersController {
     return this.ordersService.create(body, req.user);
   }
 
+  @Get('feedback')
+  listMyFeedback(@Req() req: any) {
+    return this.ordersService.listCustomerFeedback(req.user);
+  }
+
+  @Post('feedback')
+  createFeedback(@Body() body: any, @Req() req: any) {
+    return this.ordersService.createCustomerFeedback(body, req.user);
+  }
+
+  @Post(':id/cancel-request')
+  requestCancel(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    return this.ordersService.requestOrderCancellation(id, body, req.user);
+  }
+
   @Roles('super_admin', 'operations_admin', 'warehouse_staff', 'delivery_partner')
   @Put(':id/status')
   updateStatus(@Param('id') id: string, @Body('status') status: string, @Req() req: any) {

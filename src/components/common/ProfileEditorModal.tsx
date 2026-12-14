@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { X, User, Mail, Phone, MapPin, Building2, Camera, Save, CheckCircle2 } from 'lucide-react';
 import { useStore } from '../../services/useStore';
+import { centralApi } from '../../lib/centralApi';
 
 interface ProfileEditorModalProps {
   isOpen: boolean;
@@ -53,13 +54,11 @@ export const ProfileEditorModal: React.FC<ProfileEditorModalProps> = ({ isOpen, 
   };
 
   const handleSave = () => {
-    store.setCurrentUser({
-      ...user,
-      name: name.trim() || user.name,
-      email: email.trim() || user.email,
-      phone: phone.trim() || user.phone,
-      organization: organization.trim() || user.organization,
-      location: location.trim() || user.location,
+    void centralApi.updateProfile({
+      name,
+      phone,
+      organization,
+      location,
       avatar: avatarPreview || user.avatar,
     });
     setSaved(true);

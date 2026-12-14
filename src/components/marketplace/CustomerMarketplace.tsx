@@ -1,4 +1,4 @@
-import React, { useState, lazy, Suspense } from 'react';
+import React, { useEffect, useState, lazy, Suspense } from 'react';
 import { 
   ShoppingBag, 
   Search, 
@@ -30,7 +30,7 @@ import {
 const Hero3DSection = lazy(() => import('./Hero3DSection'));
 const MidSection3D = lazy(() => import('./MidSection3D'));
 import { useStore } from '../../services/useStore';
-import { centralApi } from '../../lib/centralApi';
+import { centralApi, type CustomerFeedbackItem } from '../../lib/centralApi';
 import { ProductListing, CustomerOrder } from '../../types';
 import { Badge } from '../common/Badge';
 import { Modal } from '../common/Modal';
@@ -70,7 +70,28 @@ export const CustomerMarketplace: React.FC = () => {
   const myCustomerOrders = state.customerOrders.filter(
     o => o.customerId === state.currentUser.id || state.currentUser.role === 'super_admin' || state.currentUser.role === 'operations_admin'
   );
-  const [trackingOrder, setTrackingOrder] = useState<CustomerOrder | null>(myCustomerOrders[0] || null);
+  const [selectedTrackingOrderId, setSelectedTrackingOrderId] = useState<string | null>(null);
+  const trackingOrder =
+    myCustomerOrders.find(o => o.id === selectedTrackingOrderId) || myCustomerOrders[0] || null;
+
+  // Customer Support / Complaint / Refund Requests
+  const [supportTickets, setSupportTickets] = useState<CustomerFeedbackItem[]>([]);
+  const [supportType, setSupportType] = useState<'complaint' | 'refund_request' | 'feedback' | 'product_review'>('complaint');
+  const [supportSubject, setSupportSubject] = useState('');
+  const [supportMessage, setSupportMessage] = useState('');
+  const [supportOrderId, setSupportOrderId] = useState('');
+  const [supportNotice, setSupportNotice] = useState<string | null>(null);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<CustomerOrder | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+
+  useEffect(() => {
+    const loadFeedback = () => {
+      void centralApi.getCustomerFeedback().then(setSupportTickets).catch(() => {});
+    };
+    loadFeedback();
+    window.addEventListener('pk-customer-feedback-refresh', loadFeedback);
+    return () => window.removeEventListener('pk-customer-feedback-refresh', loadFeedback);
+  }, [state.currentUser.id]);
 
   // Customer type: individual or bulk
   const [customerType, setCustomerType] = useState<'individual' | 'bulk'>('individual');
@@ -137,7 +158,7 @@ export const CustomerMarketplace: React.FC = () => {
         deliverySlot,
       });
       setOrderSuccess(order);
-      setTrackingOrder(order);
+      setSelectedTrackingOrderId(order.id);
       setIsCheckoutOpen(false);
     } catch (err) {
       setCheckoutError(err instanceof Error ? err.message : 'Unable to place order. Please check stock availability.');
@@ -611,22 +632,70 @@ export const CustomerMarketplace: React.FC = () => {
             {/* Past Orders List */}
             <div className="bg-white rounded-2xl p-5 border border-[#176B45]/15 shadow-sm space-y-3">
               <h3 className="text-sm font-bold text-[#17231C]">My Order History ({myCustomerOrders.length})</h3>
+              {supportNotice && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                  {supportNotice}
+                </div>
+              )}
               {myCustomerOrders.map(ord => (
                 <div 
                   key={ord.id}
-                  onClick={() => setTrackingOrder(ord)}
-                  className="p-3.5 rounded-xl border border-gray-200 hover:border-[#176B45]/30 cursor-pointer flex justify-between items-center text-xs"
+                  onClick={() => setSelectedTrackingOrderId(ord.id)}
+                  className="p-3.5 rounded-xl border border-gray-200 hover:border-[#176B45]/30 cursor-pointer space-y-2 text-xs"
                 >
-                  <div>
-                    <span className="font-mono font-bold text-[#176B45]">{ord.id}</span>
-                    <p className="text-gray-500 text-[11px]">{new Date(ord.orderDate).toLocaleDateString()} • {ord.items.length} Items</p>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-bold text-sm text-[#104D35]">₹{ord.totalAmount}</span>
-                    <div className="mt-0.5">
-                      <Badge variant="green">{ord.status}</Badge>
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <span className="font-mono font-bold text-[#176B45]">{ord.id}</span>
+                      <p className="text-gray-500 text-[11px]">{new Date(ord.orderDate).toLocaleDateString()} • {ord.items.length} Items</p>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-bold text-sm text-[#104D35]">₹{ord.totalAmount}</span>
+                      <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                        <Badge variant="green">{ord.status}</Badge>
+                        {ord.status !== 'Delivered' && ord.status !== 'Cancelled' && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setCancelOrderTarget(cancelOrderTarget?.id === ord.id ? null : ord);
+                              setCancelReason('');
+                            }}
+                            className="px-2 py-0.5 rounded-lg border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 text-[10px] font-bold"
+                          >
+                            Cancel / Refund
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
+                  {cancelOrderTarget?.id === ord.id && (
+                    <div
+                      onClick={e => e.stopPropagation()}
+                      className="pt-2 border-t border-gray-100 flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        placeholder="Reason for cancellation or refund request..."
+                        value={cancelReason}
+                        onChange={e => setCancelReason(e.target.value)}
+                        className="flex-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!cancelReason.trim()) return;
+                          const ticket = await centralApi.requestOrderCancellation(ord, cancelReason.trim());
+                          setSupportTickets(prev => [ticket, ...prev]);
+                          setCancelOrderTarget(null);
+                          setCancelReason('');
+                          setSupportNotice(`Cancellation/refund request submitted to Admin for ${ord.id}.`);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-rose-600 text-white font-bold text-xs"
+                      >
+                        Send to Admin
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -742,14 +811,114 @@ export const CustomerMarketplace: React.FC = () => {
 
         {/* Navigation 6: Support */}
         {activeNav === 'support' && (
-          <div className="bg-white rounded-2xl p-5 border border-[#176B45]/15 shadow-sm space-y-4 text-xs">
-            <h2 className="text-base font-bold text-[#17231C]">Pure Krishi Help & Quality Assurance</h2>
-            <p className="text-gray-600">Have questions about your organic delivery or chemical test reports?</p>
-            <div className="p-4 bg-[#FAF8F0] rounded-xl border border-[#176B45]/10 space-y-1">
-              <p>Customer Care Hotline: <strong>1800-PURE-KRISHI (Toll Free)</strong></p>
-              <p>Email: <strong>support@purekrishi.org</strong></p>
-              <p>WhatsApp Care: <strong>+91 98200 44556</strong></p>
+          <div className="space-y-4">
+            <div className="bg-white rounded-2xl p-5 border border-[#176B45]/15 shadow-sm space-y-4 text-xs">
+              <h2 className="text-base font-bold text-[#17231C]">Pure Krishi Help, Complaints & Quality Assurance</h2>
+              <p className="text-gray-600">Have questions about your organic delivery, refunds, or chemical test reports?</p>
+              <div className="p-4 bg-[#FAF8F0] rounded-xl border border-[#176B45]/10 space-y-1">
+                <p>Customer Care Hotline: <strong>1800-PURE-KRISHI (Toll Free)</strong></p>
+                <p>Email: <strong>support@purekrishi.org</strong></p>
+                <p>WhatsApp Care: <strong>+91 98200 44556</strong></p>
+              </div>
+              {supportNotice && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl font-semibold text-emerald-800">
+                  {supportNotice}
+                </div>
+              )}
+              <form
+                onSubmit={async e => {
+                  e.preventDefault();
+                  if (!supportSubject.trim() || !supportMessage.trim()) return;
+                  const ticket = await centralApi.submitCustomerFeedback({
+                    orderId: supportOrderId || undefined,
+                    feedbackType: supportType,
+                    subject: supportSubject.trim(),
+                    message: supportMessage.trim(),
+                    priority: supportType === 'refund_request' ? 'high' : 'medium',
+                  });
+                  setSupportTickets(prev => [ticket, ...prev]);
+                  setSupportSubject('');
+                  setSupportMessage('');
+                  setSupportOrderId('');
+                  setSupportNotice('Your support request has been routed directly to Pure Krishi Admin Support.');
+                }}
+                className="space-y-3 pt-2 border-t border-gray-100"
+              >
+                <h3 className="font-bold text-sm text-[#17231C]">Submit Support / Refund / Complaint Ticket</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Request Type</label>
+                    <select
+                      value={supportType}
+                      onChange={e => setSupportType(e.target.value as typeof supportType)}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2 bg-white"
+                    >
+                      <option value="complaint">Order / Quality Complaint</option>
+                      <option value="refund_request">Cancellation / Refund Request</option>
+                      <option value="feedback">General Support / Feedback</option>
+                      <option value="product_review">Product Quality Review</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Related Order (optional)</label>
+                    <select
+                      value={supportOrderId}
+                      onChange={e => setSupportOrderId(e.target.value)}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2 bg-white"
+                    >
+                      <option value="">None</option>
+                      {myCustomerOrders.map(o => (
+                        <option key={o.id} value={o.dbId || o.id}>{o.id} (₹{o.totalAmount})</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Subject *</label>
+                  <input
+                    required
+                    value={supportSubject}
+                    onChange={e => setSupportSubject(e.target.value)}
+                    placeholder="e.g., Missing item or delivery rescheduling"
+                    className="w-full rounded-xl border border-gray-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Details *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={supportMessage}
+                    onChange={e => setSupportMessage(e.target.value)}
+                    placeholder="Describe your issue or request..."
+                    className="w-full rounded-xl border border-gray-200 px-3 py-2"
+                  />
+                </div>
+                <button type="submit" className="px-4 py-2 bg-[#176B45] hover:bg-[#104D35] text-white font-bold rounded-xl">
+                  Submit to Admin Support
+                </button>
+              </form>
             </div>
+
+            {supportTickets.length > 0 && (
+              <div className="bg-white rounded-2xl p-5 border border-[#176B45]/15 shadow-sm space-y-2.5 text-xs">
+                <h3 className="font-bold text-sm text-[#17231C]">My Support & Refund Requests ({supportTickets.length})</h3>
+                {supportTickets.map(t => (
+                  <div key={t.id} className="p-3 rounded-xl border border-gray-200 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <strong className="text-[#17231C]">{t.subject}</strong>
+                      <Badge variant={t.status === 'resolved' || t.status === 'closed' ? 'green' : 'amber'}>
+                        {t.status.toUpperCase()}
+                      </Badge>
+                    </div>
+                    <p className="text-gray-600">{t.message}</p>
+                    {t.adminResponse && (
+                      <p className="text-[#176B45] font-semibold">Admin Response: {t.adminResponse}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

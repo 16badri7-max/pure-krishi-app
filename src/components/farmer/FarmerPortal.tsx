@@ -61,7 +61,13 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
 
   // Active Farmer
-  const currentFarmer = state.farmers.find(f => f.email === state.currentUser.email) || state.farmers[0];
+  const currentFarmer =
+    state.farmers.find(
+      f =>
+        f.profileId === state.currentUser.id ||
+        f.email.toLowerCase() === state.currentUser.email.toLowerCase()
+    ) || state.farmers[0];
+  const isSupplierEnabled = currentFarmer.marketplaceEnabled !== false;
   const farmerFarms = state.farms.filter(f => f.farmerId === currentFarmer.id);
   const farmerCrops = state.crops.filter(c => c.farmerId === currentFarmer.id);
   const farmerAllocations = state.allocations.filter(a => a.farmerId === currentFarmer.id);
@@ -146,6 +152,10 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
     soilType: 'Black Cotton Soil' as Farm['soilType'],
     soilPh: 6.8,
     organicCarbonPercentage: 0.85,
+    soilTestLab: '',
+    soilTestDate: '',
+    soilNpkSummary: '',
+    soilTestNotes: '',
     latitude: 19.9975,
     longitude: 73.7898,
     photos: [
@@ -186,44 +196,59 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
     date: new Date().toISOString().split('T')[0],
   }));
 
-  const handleCreateFarm = (e: React.FormEvent) => {
+  const handleCreateFarm = async (e: React.FormEvent) => {
     e.preventDefault();
-    store.addFarm({
-      ...newFarm,
-      farmerId: currentFarmer.id,
-      verificationStatus: 'Pending Verification',
-    });
-    setIsAddFarmOpen(false);
+    try {
+      await centralApi.createFarmerFarm({
+        ...newFarm,
+        farmerId: currentFarmer.id,
+        verificationStatus: 'Pending Verification',
+      });
+      setSubNotice('Farm parcel & soil testing record registered and synced with Pure Krishi Admin.');
+      setIsAddFarmOpen(false);
+    } catch (err) {
+      setSubNotice(err instanceof Error ? err.message : 'Unable to register farm');
+    }
   };
 
-  const handleCreateCrop = (e: React.FormEvent) => {
+  const handleCreateCrop = async (e: React.FormEvent) => {
     e.preventDefault();
-    store.addCropRecord({
-      ...newCrop,
-      farmerId: currentFarmer.id,
-      farmerName: currentFarmer.name,
-    });
-    setIsAddCropOpen(false);
+    try {
+      await centralApi.createFarmerCrop({
+        ...newCrop,
+        farmerId: currentFarmer.id,
+        farmerName: currentFarmer.name,
+      });
+      setSubNotice('Crop cultivation cycle registered and visible to Pure Krishi Admin.');
+      setIsAddCropOpen(false);
+    } catch (err) {
+      setSubNotice(err instanceof Error ? err.message : 'Unable to save crop');
+    }
   };
 
-  const handleLogHarvest = (e: React.FormEvent) => {
+  const handleLogHarvest = async (e: React.FormEvent) => {
     e.preventDefault();
-    store.logHarvestBatch({
-      farmerId: currentFarmer.id,
-      farmerName: currentFarmer.name,
-      farmId: harvestForm.farmId,
-      cropName: harvestForm.cropName,
-      harvestDate: new Date().toISOString().split('T')[0],
-      harvestQuantity: harvestForm.harvestQuantity,
-      unit: harvestForm.unit,
-      expectedGrade: harvestForm.expectedGrade,
-      storageRequirements: harvestForm.storageRequirements,
-      photos: [
-        'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=800&q=80'
-      ],
-      assignedWarehouseId: harvestForm.assignedWarehouseId,
-    });
-    setIsLogHarvestOpen(false);
+    try {
+      await centralApi.submitHarvestBatch({
+        farmerId: currentFarmer.id,
+        farmerName: currentFarmer.name,
+        farmId: harvestForm.farmId,
+        cropName: harvestForm.cropName,
+        harvestDate: new Date().toISOString().split('T')[0],
+        harvestQuantity: harvestForm.harvestQuantity,
+        unit: harvestForm.unit,
+        expectedGrade: harvestForm.expectedGrade,
+        storageRequirements: harvestForm.storageRequirements,
+        photos: [
+          'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=800&q=80'
+        ],
+        assignedWarehouseId: harvestForm.assignedWarehouseId,
+      });
+      setSubNotice('Harvest batch recorded and routed to Pure Krishi Admin QC.');
+      setIsLogHarvestOpen(false);
+    } catch (err) {
+      setSubNotice(err instanceof Error ? err.message : 'Unable to record harvest batch');
+    }
   };
 
   const handleCreateExpense = (e: React.FormEvent) => {
@@ -235,8 +260,13 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
     setIsAddExpenseOpen(false);
   };
 
-  const handleAcceptCommitment = (reqItemId: string, cropRecordId: string, quantityKg: number) => {
-    store.farmerCommitDemand(reqItemId, cropRecordId, currentFarmer.id, quantityKg);
+  const handleAcceptCommitment = async (reqItemId: string, cropRecordId: string, quantityKg: number) => {
+    try {
+      await centralApi.commitFarmerDemand(reqItemId, cropRecordId, currentFarmer.id, quantityKg);
+      setSubNotice('Supply commitment confirmed and synchronized with Admin & Supermarket buyers.');
+    } catch (err) {
+      setSubNotice(err instanceof Error ? err.message : 'Unable to submit supply commitment');
+    }
   };
 
   const handleSubmitProductForAdmin = async (e: React.FormEvent) => {
@@ -380,6 +410,15 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
       {/* Main Farmer Body */}
       <main className="flex-1 min-w-0 space-y-6">
         
+        {!isSupplierEnabled && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-900">
+            <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <strong>AI Agronomy Assistant Active • Commercial Supply Paused:</strong> Admin has paused commercial marketplace submissions for your account. You retain full independent access to <strong>AI Farming Tools</strong>, <strong>Consult AI Agronomist</strong>, and <strong>Expert Support</strong>.
+            </div>
+          </div>
+        )}
+
         {/* Navigation 1: Dashboard Overview */}
         {activeNav === 'dashboard' && (
           <div className="space-y-6">
@@ -598,8 +637,12 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
                   className="w-full rounded-xl border border-gray-200 px-3 py-2"
                 />
               </div>
-              <button type="submit" className="px-5 py-2.5 bg-[#176B45] hover:bg-[#104D35] text-white font-bold rounded-xl">
-                Submit for Admin Approval
+              <button
+                type="submit"
+                disabled={!isSupplierEnabled}
+                className="px-5 py-2.5 bg-[#176B45] hover:bg-[#104D35] disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold rounded-xl"
+              >
+                {isSupplierEnabled ? 'Submit for Admin Approval' : 'Supplier Access Paused by Admin'}
               </button>
             </form>
 
@@ -695,8 +738,12 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
                   className="w-full rounded-xl border border-gray-200 px-3 py-2"
                 />
               </div>
-              <button type="submit" className="px-5 py-2.5 bg-[#176B45] hover:bg-[#104D35] text-white font-bold rounded-xl">
-                Submit Stock Update for Admin Approval
+              <button
+                type="submit"
+                disabled={!isSupplierEnabled}
+                className="px-5 py-2.5 bg-[#176B45] hover:bg-[#104D35] disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold rounded-xl"
+              >
+                {isSupplierEnabled ? 'Submit Stock Update for Admin Approval' : 'Supplier Access Paused by Admin'}
               </button>
             </form>
 
@@ -836,6 +883,12 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
                     <div>Water: <strong>{farm.waterSource}</strong></div>
                     <div>Soil pH: <strong>{farm.soilPh || '6.8'}</strong></div>
                     <div>Carbon: <strong>{farm.organicCarbonPercentage}%</strong></div>
+                    {farm.soilNpkSummary && <div className="col-span-2">NPK Summary: <strong>{farm.soilNpkSummary}</strong></div>}
+                    {(farm.soilTestLab || farm.soilTestDate) && (
+                      <div className="col-span-2 text-gray-500">
+                        Soil Lab: <strong>{farm.soilTestLab || 'Certified Lab'}</strong> {farm.soilTestDate ? `(${farm.soilTestDate})` : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -921,11 +974,12 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
                         Your Available Surplus: <strong>{matchingCrop?.surplusKg || 1000} kg</strong>
                       </span>
                       <button
+                        disabled={!isSupplierEnabled}
                         onClick={() => handleAcceptCommitment(item.id, matchingCrop?.id || farmerCrops[0]?.id, 500)}
-                        className="px-4 py-1.5 bg-[#176B45] hover:bg-[#104D35] text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-1"
+                        className="px-4 py-1.5 bg-[#176B45] hover:bg-[#104D35] disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-1"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Accept Supply Commitment (500 kg)</span>
+                        <span>{isSupplierEnabled ? 'Accept Supply Commitment (500 kg)' : 'Supplier Access Paused'}</span>
                       </button>
                     </div>
                   </div>
@@ -1112,6 +1166,59 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
                 <option value="Rainfed">Rainfed</option>
               </select>
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-semibold mb-1">Soil pH</label>
+              <input
+                type="number"
+                step="0.1"
+                value={newFarm.soilPh}
+                onChange={(e) => setNewFarm({ ...newFarm, soilPh: Number(e.target.value) })}
+                className="w-full rounded-xl border border-gray-200 p-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Organic Carbon (%)</label>
+              <input
+                type="number"
+                step="0.05"
+                value={newFarm.organicCarbonPercentage}
+                onChange={(e) => setNewFarm({ ...newFarm, organicCarbonPercentage: Number(e.target.value) })}
+                className="w-full rounded-xl border border-gray-200 p-2"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-semibold mb-1">Soil Testing Lab</label>
+              <input
+                type="text"
+                placeholder="e.g., Nashik KVK Soil Lab"
+                value={newFarm.soilTestLab}
+                onChange={(e) => setNewFarm({ ...newFarm, soilTestLab: e.target.value })}
+                className="w-full rounded-xl border border-gray-200 p-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Last Soil Test Date</label>
+              <input
+                type="date"
+                value={newFarm.soilTestDate}
+                onChange={(e) => setNewFarm({ ...newFarm, soilTestDate: e.target.value })}
+                className="w-full rounded-xl border border-gray-200 p-2"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Soil NPK Summary & Notes</label>
+            <input
+              type="text"
+              placeholder="e.g., N: 280 kg/ha, P: 24 kg/ha, K: 310 kg/ha (Balanced)"
+              value={newFarm.soilNpkSummary}
+              onChange={(e) => setNewFarm({ ...newFarm, soilNpkSummary: e.target.value })}
+              className="w-full rounded-xl border border-gray-200 p-2"
+            />
           </div>
           <div className="flex justify-end space-x-2 pt-2">
             <button type="button" onClick={() => setIsAddFarmOpen(false)} className="px-3 py-1.5 text-gray-600">Cancel</button>

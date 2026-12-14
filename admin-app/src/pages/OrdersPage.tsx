@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ShoppingCart, Search, Truck, Building2, Eye, RotateCcw, Sprout, CreditCard } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction, normalizeAdminRole } from '../lib/rbac';
 import {
@@ -98,6 +99,8 @@ export const OrdersPage: React.FC = () => {
   useEffect(() => {
     void load();
   }, []);
+
+  useAdminRealtime(['customer_orders', 'customer_order_items', 'payments', 'deliveries', 'b2b_orders'], load);
 
   const filteredB2C = useMemo(() => {
     const q = search.trim().toLowerCase();

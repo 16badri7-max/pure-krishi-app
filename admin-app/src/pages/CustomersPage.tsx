@@ -17,6 +17,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction, normalizeAdminRole } from '../lib/rbac';
 import {
@@ -123,6 +124,8 @@ export const CustomersPage: React.FC = () => {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  useAdminRealtime(['profiles', 'customer_orders', 'payments', 'customer_feedback'], loadAll);
 
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();

@@ -2,6 +2,8 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AdminService } from './admin.module';
 import { RolesGuard } from '../auth/roles.guard';
+import { FarmersService } from '../farmers/farmers.service';
+import { OrdersService } from '../orders/orders.service';
 
 describe('Pure Krishi Admin Server-Side RBAC & Service', () => {
   it('denies customer and farmer access on RolesGuard for admin-only routes', () => {
@@ -148,5 +150,124 @@ describe('Pure Krishi Admin Server-Side RBAC & Service', () => {
       'admin_cancel_and_refund_order',
       expect.objectContaining({ p_order_id: 'ord-1', p_issue_refund: true }),
     );
+  });
+
+  it('toggles farmer marketplace permission via AdminService without touching AI access', async () => {
+    const rpcMock = jest.fn().mockResolvedValue({ data: { marketplace_enabled: false }, error: null });
+    const mockSupabaseService = {
+      getClientForUser: jest.fn().mockReturnValue({ rpc: rpcMock }),
+    } as any;
+
+    const service = new AdminService(mockSupabaseService);
+    const res = await service.setFarmerMarketplacePermission(
+      'farmer-1',
+      { enabled: false, notes: 'Pause supply until harvest verification' },
+      { userId: 'adm-1', role: 'operations_admin', sbToken: 'tok' },
+    );
+
+    expect(rpcMock).toHaveBeenCalledWith('admin_set_farmer_marketplace_permission', {
+      p_farmer_id: 'farmer-1',
+      p_enabled: false,
+      p_notes: 'Pause supply until harvest verification',
+      p_admin_id: 'adm-1',
+    });
+    expect(res).toEqual({ marketplace_enabled: false });
+  });
+
+  it('blocks marketplace allocation when marketplace_enabled=false while still allowing AI/expert reviews', async () => {
+    const mockClient = {
+      from: jest.fn((table: string) => {
+        if (table === 'farmers') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: { id: 'farmer-1', marketplace_enabled: false } }),
+              }),
+            }),
+          };
+        }
+        if (table === 'expert_reviews') {
+          return {
+            insert: (payload: any) => ({
+              select: () => ({
+                single: async () => ({ data: { id: 'rev-1', ...payload }, error: null }),
+              }),
+            }),
+          };
+        }
+        return {} as any;
+      }),
+    };
+    const farmersService = new FarmersService({
+      getClientForUser: jest.fn().mockReturnValue(mockClient),
+    } as any);
+
+    await expect(
+      farmersService.commitAllocation(
+        { requirementItemId: 'item-1', allocatedQuantityKg: 250 },
+        'user-f1',
+        'tok',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    const review = await farmersService.submitExpertReview(
+      { cropName: 'Tomato', question: 'Leaf curl treatment?' },
+      'user-f1',
+      'tok',
+    );
+    expect(review.id).toBe('rev-1');
+    expect(review.crop_name).toBe('Tomato');
+  });
+
+  it('records customer order cancellation requests and notifies admin', async () => {
+    const insertedTables: string[] = [];
+    const mockClient = {
+      from: jest.fn((table: string) => {
+        insertedTables.push(table);
+        if (table === 'customer_orders') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: 'ord-10',
+                    order_number: 'PK-ORD-10',
+                    customer_id: 'cust-1',
+                    customer_name: 'Asha Rao',
+                    status: 'Pending',
+                    total_amount: 640,
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'customer_feedback') {
+          return {
+            insert: (payload: any) => ({
+              select: () => ({
+                single: async () => ({ data: { id: 'tkt-1', ...payload }, error: null }),
+              }),
+            }),
+          };
+        }
+        return {
+          insert: async () => ({ error: null }),
+        };
+      }),
+    };
+    const ordersService = new OrdersService({
+      getClientForUser: jest.fn().mockReturnValue(mockClient),
+    } as any);
+
+    const result = await ordersService.requestOrderCancellation(
+      'ord-10',
+      { reason: 'Changed delivery slot' },
+      { userId: 'cust-1', email: 'asha@example.com', sbToken: 'tok' },
+    );
+
+    expect(result.feedback_type).toBe('refund_request');
+    expect(insertedTables).toEqual(['customer_orders', 'customer_feedback', 'notifications']);
   });
 });

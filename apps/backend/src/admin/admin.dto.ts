@@ -14,6 +14,15 @@ export class VerifyFarmerDto {
   notes?: string;
 }
 
+export class SetMarketplacePermissionDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
 export class UpdateOrderStatusDto {
   @IsIn([
     'Order Placed',

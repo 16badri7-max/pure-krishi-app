@@ -60,7 +60,7 @@ export class AuthService {
   }
 
   async register(registerDto: RegisterDto) {
-    const { email, password, name, role } = registerDto;
+    const { email, password, name, role, phone, village, district, state, totalAcres, farmingPractices } = registerDto;
     const anonClient = this.supabaseService.createAnonClient();
     if (!anonClient) {
       throw new ServiceUnavailableException('Supabase Auth is not configured on this backend.');
@@ -73,7 +73,7 @@ export class AuthService {
       email,
       password,
       options: {
-        data: { name, role: safeRole },
+        data: { name, phone: phone || '', role: safeRole },
       },
     });
 
@@ -82,6 +82,41 @@ export class AuthService {
     }
 
     const sbToken = data.session?.access_token;
+    const svcClient = this.supabaseService.getClientForUser(sbToken);
+
+    if (svcClient && data.user?.id && safeRole === 'farmer') {
+      const { data: existingFarmer } = await svcClient
+        .from('farmers')
+        .select('id')
+        .eq('profile_id', data.user.id)
+        .maybeSingle();
+
+      if (!existingFarmer) {
+        await svcClient.from('farmers').insert({
+          profile_id: data.user.id,
+          name,
+          phone: phone || '+91 90000 00000',
+          email: email.trim().toLowerCase(),
+          village: village || 'Dindori',
+          district: district || 'Nashik',
+          state: state || 'Maharashtra',
+          total_acres: Number(totalAcres ?? 4),
+          farming_practices: farmingPractices || 'Certified Organic (NPOP)',
+          main_crops: ['Vegetables'],
+          verification_status: 'pending',
+          account_status: 'pending',
+          marketplace_enabled: true,
+        });
+      }
+
+      await svcClient.from('notifications').insert({
+        recipient_role: 'super_admin',
+        type: 'verification',
+        title: `New Farmer Registration: ${name}`,
+        message: `${name} (${district || 'Nashik'}, ${state || 'Maharashtra'}) registered and is awaiting farmer verification.`,
+      });
+    }
+
     const payload = {
       sub: data.user?.id,
       email: data.user?.email,

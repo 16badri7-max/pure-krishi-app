@@ -18,6 +18,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { uploadAdminStorageAsset } from '../lib/supabase';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
@@ -120,6 +121,8 @@ export const ProductsPage: React.FC = () => {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  useAdminRealtime(['products', 'farmer_product_submissions', 'categories', 'product_batches'], loadAll);
 
   const pendingSubmissions = submissions.filter(s => s.status === 'pending' || s.status === 'under_review');
   const livePublishedCount = products.filter(

@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Phone, Mail, UserPlus, CheckCircle2, LogOut } from 'lucide-react';
 import { RequireRole } from '../lib/guards';
 import { useAuth } from '../lib/auth';
+import { centralApi } from '../lib/centralApi';
+import { subscribeFarmerRealtime } from '../lib/realtime';
 import { Header } from '../components/common/Header';
 import { FarmerPortal } from '../components/farmer/FarmerPortal';
 import { AIAssistantModal } from '../components/ai/AIAssistantModal';
@@ -221,9 +223,20 @@ const FarmerAuthScreen: React.FC = () => {
 };
 
 export const FarmerApp: React.FC = () => {
-  const { logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   const [isAIOpen, setIsAIOpen] = useState(false);
   const [aiCropContext, setAiCropContext] = useState<{ cropName: string; growthStage: string } | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isAuthenticated || user?.role !== 'farmer') return;
+    void centralApi.syncFarmerWorkspace().catch(() => {});
+    return subscribeFarmerRealtime({
+      profileId: user.id,
+      onFarmerWorkspaceChanged: () => {
+        void centralApi.syncFarmerWorkspace().catch(() => {});
+      },
+    });
+  }, [isAuthenticated, user?.id, user?.role]);
 
   return (
     <RequireRole

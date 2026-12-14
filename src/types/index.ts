@@ -124,6 +124,10 @@ export interface Farm {
   soilType: 'Black Cotton Soil' | 'Red Sandy Loam' | 'Alluvial Soil' | 'Clay Loam';
   soilPh?: number;
   organicCarbonPercentage?: number;
+  soilTestLab?: string;
+  soilTestDate?: string;
+  soilNpkSummary?: string;
+  soilTestNotes?: string;
   verificationStatus: 'Verified by Pure Krishi' | 'Inspection Scheduled' | 'Pending Verification';
   latitude: number;
   longitude: number;
@@ -132,6 +136,7 @@ export interface Farm {
 
 export interface Farmer {
   id: string;
+  profileId?: string;
   name: string;
   phone: string;
   email: string;
@@ -143,6 +148,10 @@ export interface Farmer {
   mainCrops: string[];
   totalEarnings: number;
   pendingPayment: number;
+  marketplaceEnabled?: boolean;
+  aiAssistantEnabled?: boolean;
+  verificationStatus?: 'pending' | 'verified' | 'rejected' | string;
+  accountStatus?: 'active' | 'pending' | 'suspended' | 'rejected' | string;
   farms: Farm[];
   createdAt: string;
 }
@@ -337,6 +346,7 @@ export interface CustomerOrderItem {
 
 export interface CustomerOrder {
   id: string;
+  dbId?: string;
   customerId: string;
   customerName: string;
   customerPhone: string;
