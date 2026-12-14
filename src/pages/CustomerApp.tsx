@@ -5,6 +5,7 @@ import { CustomerMarketplace } from '../components/marketplace/CustomerMarketpla
 import { useAuth } from '../lib/auth';
 import { centralApi } from '../lib/centralApi';
 import { subscribeCustomerRealtime } from '../lib/realtime';
+import { centralBackendUrl, isSupabaseConfigured } from '../lib/supabase';
 import { Modal } from '../components/common/Modal';
 import { useStore } from '../services/useStore';
 import logoImg from '../assets/logo.jpg';
@@ -164,8 +165,17 @@ export const CustomerApp: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <CustomerMarketplace />
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+        {!isSupabaseConfigured && !centralBackendUrl && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <strong>Offline Demo Mode Active:</strong> This Customer deployment is missing{' '}
+              <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>. Orders placed here stay only in this browser and{' '}
+              <strong>will NOT appear in Pure Krishi Admin</strong> until Supabase env vars are added in Vercel and redeployed.
+            </div>
+          </div>
+        )}
+        <CustomerMarketplace onRequireAuth={() => setAuthModalOpen(true)} />
       </main>
 
       <Modal
@@ -189,12 +199,14 @@ export const CustomerApp: React.FC = () => {
             >
               Sign Up Free
             </button>
-            <button
-              onClick={() => { setMode('phone'); setError(''); }}
-              className={`flex-1 py-2 rounded-lg font-bold ${mode === 'phone' ? 'bg-white shadow text-[#104D35]' : 'text-gray-600'}`}
-            >
-              Phone OTP
-            </button>
+            {!isSupabaseConfigured && !centralBackendUrl && (
+              <button
+                onClick={() => { setMode('phone'); setError(''); }}
+                className={`flex-1 py-2 rounded-lg font-bold ${mode === 'phone' ? 'bg-white shadow text-[#104D35]' : 'text-gray-600'}`}
+              >
+                Phone OTP
+              </button>
+            )}
           </div>
 
           {error && <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 font-semibold">{error}</div>}

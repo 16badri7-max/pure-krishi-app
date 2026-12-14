@@ -340,6 +340,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
       if (error) throw new Error(error.message);
+      if (!data.session) {
+        throw new Error(
+          'Account registered! Please verify your email inbox (or disable Confirm Email in Supabase Auth) and then log in to sync live data.',
+        );
+      }
       registeredUserId = data.user?.id || '';
     }
 
@@ -407,6 +412,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     role,
     location,
   }) => {
+    if (isSupabaseConfigured || centralBackendUrl) {
+      throw new Error('Demo OTP (123456) is disabled in live Supabase mode. Please use Email Login or Sign Up so orders sync with Admin.');
+    }
     const safeRole: 'customer' | 'farmer' = role === 'farmer' ? 'farmer' : 'customer';
     if (safeRole === 'farmer') {
       const existing = store.getState().farmers.find(f => f.phone.replace(/\D/g, '').endsWith(phone.slice(-10)));

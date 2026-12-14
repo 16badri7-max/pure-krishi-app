@@ -2020,10 +2020,19 @@ class StoreManager {
   }
 
   public hydrateFromRemote(partial: Partial<AppState>) {
+    const isUuidVal = (id?: string) =>
+      Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+    const nextProducts = partial.products ? normalizeProducts(partial.products) : this.state.products;
+    // When hydrating live DB products, clear stale local demo cart items that are not in remote DB
+    const nextCart = partial.products
+      ? this.state.cart.filter(item => isUuidVal(item.product.id) && nextProducts.some(p => p.id === item.product.id))
+      : this.state.cart;
+
     this.state = {
       ...this.state,
       ...partial,
-      products: partial.products ? normalizeProducts(partial.products) : this.state.products,
+      products: nextProducts,
+      cart: nextCart,
     };
     this.persist();
   }

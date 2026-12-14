@@ -31,6 +31,8 @@ const Hero3DSection = lazy(() => import('./Hero3DSection'));
 const MidSection3D = lazy(() => import('./MidSection3D'));
 import { useStore } from '../../services/useStore';
 import { centralApi, type CustomerFeedbackItem } from '../../lib/centralApi';
+import { isUuid } from '../../lib/database';
+import { centralBackendUrl, isSupabaseConfigured } from '../../lib/supabase';
 import { ProductListing, CustomerOrder } from '../../types';
 import { Badge } from '../common/Badge';
 import { Modal } from '../common/Modal';
@@ -56,7 +58,11 @@ const bulkBuyerTypes = [
   { id: 'corporate', label: 'Corporate Canteens', icon: Users, desc: 'Minimum 30 kg per order', color: 'bg-amber-50 border-amber-200 text-amber-800' },
 ];
 
-export const CustomerMarketplace: React.FC = () => {
+interface CustomerMarketplaceProps {
+  onRequireAuth?: () => void;
+}
+
+export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequireAuth }) => {
   const { state, store } = useStore();
   const [activeNav, setActiveNav] = useState<CustomerNav>('shop');
   const [searchTerm, setSearchTerm] = useState('');
@@ -329,6 +335,15 @@ export const CustomerMarketplace: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                {filteredProducts.length === 0 && (isSupabaseConfigured || centralBackendUrl) && (
+                  <div className="bg-white rounded-2xl border border-[#176B45]/15 p-8 text-center space-y-2 text-xs">
+                    <h3 className="text-sm font-bold text-[#17231C]">No Published Live Products Yet</h3>
+                    <p className="text-gray-500">
+                      Publish products (such as Apples or Tomatoes) in <strong>Admin Portal → Product Catalogue</strong> to make them immediately available here.
+                    </p>
+                  </div>
+                )}
 
                 <div id="product-grid" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                   {filteredProducts.map((prod) => {
@@ -1046,6 +1061,24 @@ export const CustomerMarketplace: React.FC = () => {
             {checkoutError && (
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
                 {checkoutError}
+              </div>
+            )}
+
+            {(isSupabaseConfigured || centralBackendUrl) && !isUuid(state.currentUser.id) && (
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>Please sign in or register with Email so your order syncs live with Pure Krishi Admin.</span>
+                {onRequireAuth && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCheckoutOpen(false);
+                      onRequireAuth();
+                    }}
+                    className="px-3 py-1.5 bg-[#176B45] text-white font-bold rounded-lg shrink-0"
+                  >
+                    Sign In / Register
+                  </button>
+                )}
               </div>
             )}
 

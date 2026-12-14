@@ -183,21 +183,32 @@ export const centralApi = {
   }): Promise<CustomerOrder> {
     const state = store.getState();
     const idempotencyKey = params.idempotencyKey || `idem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const liveConnected = Boolean(centralBackendUrl || isSupabaseConfigured);
 
-    if (centralBackendUrl && (await resolveAuthToken())) {
-      await callBackend('/orders', {
-        method: 'POST',
-        body: JSON.stringify({
-          shippingAddress: params.shippingAddress,
-          customerPhone: params.customerPhone,
-          paymentMethod: params.paymentMethod || 'upi',
-          deliverySlot: params.deliverySlot,
-          idempotencyKey,
-          items: state.cart.map(i => ({ productId: i.product.id, quantity: i.quantity })),
-        }),
-      });
-    } else if (isSupabaseConfigured) {
-      try {
+    if (liveConnected) {
+      const token = await resolveAuthToken();
+      if (!token) {
+        throw new Error('Please log in with your Customer email account before placing an order so it reaches Pure Krishi Admin.');
+      }
+      if (!state.cart.every(i => isUuid(i.product.id))) {
+        throw new Error(
+          'Your cart contains an offline demo item instead of a live Admin-published product. Refresh the catalogue and add a live product.',
+        );
+      }
+
+      if (centralBackendUrl) {
+        await callBackend('/orders', {
+          method: 'POST',
+          body: JSON.stringify({
+            shippingAddress: params.shippingAddress,
+            customerPhone: params.customerPhone,
+            paymentMethod: params.paymentMethod || 'upi',
+            deliverySlot: params.deliverySlot,
+            idempotencyKey,
+            items: state.cart.map(i => ({ productId: i.product.id, quantity: i.quantity })),
+          }),
+        });
+      } else {
         await placeCustomerOrderViaRPC({
           customerName: state.currentUser.name,
           customerPhone: params.customerPhone,
@@ -207,11 +218,19 @@ export const centralApi = {
           items: state.cart.map(i => ({ product_id: i.product.id, quantity: i.quantity })),
           idempotencyKey,
         });
-      } catch (err) {
-        // Only fall back if product IDs are offline seed IDs (non-UUID)
-        const hasUuid = state.cart.every(i => isUuid(i.product.id));
-        if (hasUuid) throw err;
       }
+
+      const placedOrder = store.checkoutCustomerOrder(params.shippingAddress, params.customerPhone, {
+        paymentMethod: params.paymentMethod,
+        deliverySlot: params.deliverySlot,
+        idempotencyKey,
+      });
+      await Promise.all([
+        this.getApprovedCatalogue().catch(() => []),
+        this.syncCustomerOrders().catch(() => []),
+      ]);
+      const latestRemote = store.getState().customerOrders[0];
+      return latestRemote || placedOrder;
     }
 
     return store.checkoutCustomerOrder(params.shippingAddress, params.customerPhone, {
