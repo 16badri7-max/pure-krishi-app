@@ -178,5 +178,15 @@ describe('Pure Krishi Admin RBAC & Security Matrix', () => {
     expect(screen.getByText('Farmer Payouts')).toBeInTheDocument();
     expect(screen.getByText('Demands & Contracts')).toBeInTheDocument();
     expect(screen.getByText(/DEMAND-FIRST/i)).toBeInTheDocument();
+
+    // Verify independent scroll containers and non-overlapping topbar/sidebar geometry
+    const sidebarAside = screen.getByRole('complementary', { name: /Admin sidebar navigation/i });
+    const sidebarNav = screen.getByTestId('admin-sidebar-scroll');
+    const mainScroll = screen.getByTestId('admin-main-scroll');
+    expect(sidebarAside.className).toContain('top-16');
+    expect(sidebarAside.className).not.toContain('inset-y-0');
+    expect(sidebarAside.className).not.toContain('z-50');
+    expect(sidebarNav.className).toContain('overflow-y-auto');
+    expect(mainScroll.className).toContain('overflow-y-auto');
   });
 });

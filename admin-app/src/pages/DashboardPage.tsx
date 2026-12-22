@@ -33,7 +33,7 @@ import { adminApi } from '../lib/adminApi';
 import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { hasModulePermission } from '../lib/rbac';
-import { DataCard, FeedbackBanner, KpiCard, PageHeader, StatusBadge } from '../components/ui/Primitives';
+import { DataCard, FeedbackBanner, KpiCard, StatusBadge } from '../components/ui/Primitives';
 import type { CustomerOrder, FarmerProductSubmission, PaymentRecord, ProductRecord } from '../types/admin';
 
 interface DashboardState {
@@ -143,44 +143,39 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Pure Krishi Forest-Green Control Banner (matching Farmer Portal Hero Card) */}
-      <div className="bg-gradient-to-r from-[#176B45] to-[#104D35] rounded-3xl p-6 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      {/* Executive Command Summary Banner */}
+      <div className="bg-gradient-to-r from-[#125138] via-[#176B45] to-[#104D35] rounded-2xl p-5 sm:p-6 text-white shadow-[0_10px_30px_-12px_rgba(16,77,53,0.45)] border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl sm:text-2xl font-extrabold font-display tracking-tight">
               {user?.name || 'Pure Krishi Control Centre'}
             </h1>
-            <span className="bg-white/20 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase">
+            <span className="bg-white/15 border border-white/20 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wide">
               {(user?.role || 'admin').replace('_', ' ')}
             </span>
           </div>
-          <p className="text-xs text-emerald-100 mt-1">
-            Unified Demand-First Command • {data?.customersCount ?? 0} Customers • {data?.farmersCount ?? 0} Partner Farmers • {products.length} SKUs
+          <p className="text-xs text-emerald-100/90 mt-1 tabular-nums">
+            Real-time Demand-First Telemetry • {data?.customersCount ?? 0} Customers • {data?.farmersCount ?? 0} Partner Farmers • {products.length} SKUs
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <button
             onClick={() => navigate('/farmers?tab=demands')}
-            className="bg-amber-400 hover:bg-amber-300 text-stone-900 px-3.5 py-2 rounded-xl text-xs font-bold shadow-md transition-all"
+            className="bg-amber-400 hover:bg-amber-300 text-stone-900 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors"
           >
             + Match Buyer Demand
           </button>
           <button
             onClick={() => void load()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#104D35] hover:bg-emerald-50 text-xs font-bold shadow-md"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#104D35] hover:bg-emerald-50 text-xs font-bold shadow-xs transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh Sync</span>
           </button>
         </div>
       </div>
-
-      <PageHeader
-        title="Enterprise Command Dashboard"
-        subtitle="Real-time telemetry synchronized with Customer Marketplace, Farmer Portal, and PostgreSQL RLS."
-      />
 
       {error && <FeedbackBanner feedback={{ type: 'error', message: error }} onDismiss={() => setError(null)} />}
 

@@ -340,7 +340,7 @@ export const FarmerPortal: React.FC<FarmerPortalProps> = ({ onOpenAI }) => {
     <div className="flex flex-col md:flex-row gap-6 w-full">
       
       {/* Farmer Sidebar */}
-      <aside className="w-full md:w-64 bg-white rounded-2xl p-4 border border-[#176B45]/15 shadow-sm space-y-4 shrink-0 h-fit">
+      <aside className="w-full md:w-64 bg-white rounded-2xl p-4 border border-[#176B45]/15 shadow-sm space-y-4 shrink-0 h-fit md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:overflow-y-auto overscroll-contain">
         <div>
           <span className="font-extrabold text-xs text-[#104D35] uppercase tracking-wider font-display">
             Farmer Portal
