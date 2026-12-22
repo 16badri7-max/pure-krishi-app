@@ -15,11 +15,19 @@ import {
   PackageCheck,
   RotateCcw,
   ArrowUpRight,
+  Edit2,
+  Plus,
+  Lock,
+  Unlock,
+  Archive,
+  Trash2,
+  Sparkles,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction, normalizeAdminRole } from '../lib/rbac';
+import { STARTER_CATALOGUE_PRODUCTS } from '../data/starterCatalogue';
 import {
   AdminModal,
   DataCard,
@@ -87,6 +95,35 @@ export const CustomersPage: React.FC = () => {
   const [selectedFeedback, setSelectedFeedback] = useState<CustomerFeedback | null>(null);
   const [responseNote, setResponseNote] = useState('');
   const [feedbackStatus, setFeedbackStatus] = useState<CustomerFeedback['status']>('resolved');
+
+  // Direct Customer Profile Edit Modal
+  const [editingCustomer, setEditingCustomer] = useState<CustomerRecord | null>(null);
+  const [custForm, setCustForm] = useState({
+    name: '',
+    phone: '',
+    location: '',
+    organization: '',
+    status: 'active' as 'active' | 'pending' | 'suspended',
+  });
+
+  // Direct Customer Storefront Product Control Modal
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
+  const [seedingCatalogue, setSeedingCatalogue] = useState(false);
+  const [prodForm, setProdForm] = useState({
+    name: '',
+    category: 'Fruits',
+    price: 160,
+    mrp: 195,
+    unit: '1 kg',
+    availableQuantity: 100,
+    farmerName: 'Pure Krishi Partner Farm',
+    farmerLocation: 'India',
+    imageUrl: 'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?auto=format&fit=crop&w=600&q=80',
+    description: '',
+    isPublished: true,
+  });
+
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -244,6 +281,160 @@ export const CustomersPage: React.FC = () => {
       await loadAll();
     } catch (err) {
       setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Update failed' });
+    }
+  };
+
+  const openEditCustomer = (cust: CustomerRecord) => {
+    setEditingCustomer(cust);
+    setCustForm({
+      name: cust.name,
+      phone: cust.phone || '',
+      location: cust.location || '',
+      organization: cust.organization || '',
+      status: cust.status,
+    });
+  };
+
+  const handleSaveCustomerProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCustomer || !canManage) return;
+    try {
+      await adminApi.updateCustomerProfile(editingCustomer.id, custForm);
+      setBanner({
+        type: 'success',
+        message: `Updated customer "${custForm.name}" in shared database.`,
+      });
+      setEditingCustomer(null);
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update customer' });
+    }
+  };
+
+  const openNewStorefrontProduct = () => {
+    setEditingProduct(null);
+    setProdForm({
+      name: '',
+      category: 'Fruits',
+      price: 160,
+      mrp: 195,
+      unit: '1 kg',
+      availableQuantity: 100,
+      farmerName: 'Pure Krishi Partner Farm',
+      farmerLocation: 'India',
+      imageUrl: 'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?auto=format&fit=crop&w=600&q=80',
+      description: '',
+      isPublished: true,
+    });
+    setProductModalOpen(true);
+  };
+
+  const openEditStorefrontProduct = (prod: ProductRecord) => {
+    setEditingProduct(prod);
+    setProdForm({
+      name: prod.name,
+      category: prod.category,
+      price: prod.sellingPrice || prod.price,
+      mrp: prod.mrp || prod.price,
+      unit: prod.unit,
+      availableQuantity: prod.availableQuantity,
+      farmerName: prod.farmerName || '',
+      farmerLocation: prod.farmerLocation || '',
+      imageUrl: prod.imageUrl || '',
+      description: prod.description || '',
+      isPublished: prod.isPublished && prod.isActive && prod.approvalStatus === 'approved',
+    });
+    setProductModalOpen(true);
+  };
+
+  const handleSaveStorefrontProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canApproveProducts) return;
+    try {
+      if (editingProduct) {
+        await adminApi.updateProduct(editingProduct.id, {
+          name: prodForm.name.trim(),
+          category: prodForm.category,
+          price: Number(prodForm.price),
+          sellingPrice: Number(prodForm.price),
+          mrp: Number(prodForm.mrp),
+          unit: prodForm.unit,
+          availableQuantity: Number(prodForm.availableQuantity),
+          farmerName: prodForm.farmerName.trim() || 'Pure Krishi Partner Farm',
+          farmerLocation: prodForm.farmerLocation.trim() || 'India',
+          imageUrl: prodForm.imageUrl,
+          description: prodForm.description,
+          isPublished: prodForm.isPublished,
+          isActive: prodForm.isPublished,
+          approvalStatus: prodForm.isPublished ? 'approved' : 'draft',
+        });
+        setBanner({ type: 'success', message: `Updated "${prodForm.name}" on the live Customer Storefront.` });
+      } else {
+        await adminApi.createProduct({
+          ...prodForm,
+          name: prodForm.name.trim(),
+          sellingPrice: Number(prodForm.price),
+          isActive: prodForm.isPublished,
+          approvalStatus: prodForm.isPublished ? 'approved' : 'draft',
+        });
+        setBanner({ type: 'success', message: `Added "${prodForm.name}" to the live Customer Storefront.` });
+      }
+      setProductModalOpen(false);
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to save storefront product' });
+    }
+  };
+
+  const handleSeedStorefrontProducts = async () => {
+    if (!canApproveProducts || seedingCatalogue) return;
+    setSeedingCatalogue(true);
+    try {
+      const { inserted, skipped } = await adminApi.seedStarterCatalogue(STARTER_CATALOGUE_PRODUCTS);
+      setBanner({
+        type: 'success',
+        message:
+          inserted > 0
+            ? `Loaded ${inserted} Pure Krishi products (including Apples, Tomatoes & Spices) straight to the live Customer App! (${skipped} already existed).`
+            : `All ${skipped} starter Pure Krishi products are already in the live catalogue.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to load starter catalogue' });
+    } finally {
+      setSeedingCatalogue(false);
+    }
+  };
+
+  const handleToggleProductLock = async (prod: ProductRecord) => {
+    if (!canApproveProducts) return;
+    try {
+      await adminApi.updateProduct(prod.id, { isLockedForCustomers: !prod.isLockedForCustomers });
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to toggle B2B lock' });
+    }
+  };
+
+  const handleDeactivateStorefrontProduct = async (prod: ProductRecord) => {
+    if (!canApproveProducts || !window.confirm(`Hide and deactivate "${prod.name}" from Customers?`)) return;
+    try {
+      await adminApi.deactivateProduct(prod.id);
+      setBanner({ type: 'success', message: `Deactivated "${prod.name}" on Customer Storefront.` });
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Deactivate failed' });
+    }
+  };
+
+  const handleDeleteStorefrontProduct = async (prod: ProductRecord) => {
+    if (!canApproveProducts || !window.confirm(`Permanently delete "${prod.name}"?`)) return;
+    try {
+      await adminApi.deleteProduct(prod.id);
+      setBanner({ type: 'success', message: `Deleted "${prod.name}".` });
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Delete failed' });
     }
   };
 
@@ -460,6 +651,15 @@ export const CustomersPage: React.FC = () => {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+                          {canManage && (
+                            <button
+                              onClick={() => openEditCustomer(cust)}
+                              className="p-1.5 rounded-lg text-[#176B45] dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                              title="Edit customer profile"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
                           {canManage && (
                             <button
                               onClick={() => void handleToggleStatus(cust)}
@@ -696,11 +896,29 @@ export const CustomersPage: React.FC = () => {
                   className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-slate-50 dark:bg-[#09120E]"
                 />
               </div>
+              {canApproveProducts && (
+                <>
+                  <button
+                    onClick={() => void handleSeedStorefrontProducts()}
+                    disabled={seedingCatalogue}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold disabled:opacity-60"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {seedingCatalogue ? 'Loading...' : `Load Starter (${STARTER_CATALOGUE_PRODUCTS.length})`}
+                  </button>
+                  <button
+                    onClick={openNewStorefrontProduct}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B45] text-white text-xs font-bold"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Product
+                  </button>
+                </>
+              )}
               <button
                 onClick={() => navigate('/products')}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#176B45] text-white text-xs font-bold"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-emerald-900/60 text-slate-700 dark:text-slate-200 text-xs font-bold"
               >
-                <PackageCheck className="w-3.5 h-3.5" /> Manage SKUs & Batches
+                <PackageCheck className="w-3.5 h-3.5" /> Full Catalogue
               </button>
             </div>
           }
@@ -745,16 +963,48 @@ export const CustomersPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-right">
                           {canApproveProducts && (
-                            <button
-                              onClick={() => void handleToggleProductVisibility(prod)}
-                              className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                                isLive
-                                  ? 'bg-slate-100 dark:bg-emerald-950/60 text-slate-700 dark:text-slate-200'
-                                  : 'bg-[#176B45] text-white'
-                              }`}
-                            >
-                              {isLive ? 'Unpublish' : 'Publish Live'}
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() => openEditStorefrontProduct(prod)}
+                                title="Edit price, stock, image & details"
+                                className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950/50"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => void handleToggleProductLock(prod)}
+                                title={prod.isLockedForCustomers ? 'Unlock for B2C customers' : 'Lock for B2B only'}
+                                className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50"
+                              >
+                                {prod.isLockedForCustomers ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                              </button>
+                              <button
+                                onClick={() => void handleToggleProductVisibility(prod)}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                                  isLive
+                                    ? 'bg-slate-100 dark:bg-emerald-950/60 text-slate-700 dark:text-slate-200'
+                                    : 'bg-[#176B45] text-white'
+                                }`}
+                              >
+                                {isLive ? 'Unpublish' : 'Publish'}
+                              </button>
+                              {prod.isActive && (
+                                <button
+                                  onClick={() => void handleDeactivateStorefrontProduct(prod)}
+                                  title="Safely deactivate"
+                                  className="p-1.5 rounded-lg text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/50"
+                                >
+                                  <Archive className="w-4 h-4" />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => void handleDeleteStorefrontProduct(prod)}
+                                title="Delete product"
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -1090,6 +1340,184 @@ export const CustomersPage: React.FC = () => {
             </div>
           </form>
         )}
+      </AdminModal>
+
+      {/* Edit Customer Profile Modal */}
+      <AdminModal
+        isOpen={Boolean(editingCustomer)}
+        onClose={() => setEditingCustomer(null)}
+        title={`Edit Customer: ${editingCustomer?.name || ''}`}
+        subtitle="Changes synchronize directly to the shared Supabase profiles table"
+      >
+        {editingCustomer && (
+          <form onSubmit={handleSaveCustomerProfile} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold mb-1">Full Name *</label>
+                <input
+                  required
+                  value={custForm.name}
+                  onChange={e => setCustForm(p => ({ ...p, name: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Phone</label>
+                <input
+                  value={custForm.phone}
+                  onChange={e => setCustForm(p => ({ ...p, phone: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Location / City</label>
+                <input
+                  value={custForm.location}
+                  onChange={e => setCustForm(p => ({ ...p, location: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Account Status</label>
+                <select
+                  value={custForm.status}
+                  onChange={e => setCustForm(p => ({ ...p, status: e.target.value as typeof custForm.status }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+                >
+                  <option value="active">Active</option>
+                  <option value="pending">Pending</option>
+                  <option value="suspended">Suspended</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Organization / Household</label>
+              <input
+                value={custForm.organization}
+                onChange={e => setCustForm(p => ({ ...p, organization: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingCustomer(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+              >
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
+                Save Customer Changes
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
+
+      {/* Add / Edit Customer Storefront Product Modal */}
+      <AdminModal
+        isOpen={productModalOpen}
+        onClose={() => setProductModalOpen(false)}
+        title={editingProduct ? `Edit Storefront Product: ${editingProduct.name}` : 'Add Product to Customer Storefront'}
+        subtitle="Published products immediately appear in the Customer Application"
+        maxWidth="lg"
+      >
+        <form onSubmit={handleSaveStorefrontProduct} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block font-bold mb-1">Product Name *</label>
+              <input
+                required
+                value={prodForm.name}
+                onChange={e => setProdForm(p => ({ ...p, name: e.target.value }))}
+                placeholder="e.g., Himalayan Golden Shimla Apples"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Category</label>
+              <select
+                value={prodForm.category}
+                onChange={e => setProdForm(p => ({ ...p, category: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              >
+                {['Vegetables', 'Fruits', 'Grains', 'Pulses', 'Dry fruits', 'Spices'].map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Unit *</label>
+              <input
+                required
+                value={prodForm.unit}
+                onChange={e => setProdForm(p => ({ ...p, unit: e.target.value }))}
+                placeholder="1 kg pack"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Selling Price (₹) *</label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={prodForm.price}
+                onChange={e => setProdForm(p => ({ ...p, price: Number(e.target.value) }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Available Stock *</label>
+              <input
+                type="number"
+                required
+                min={0}
+                value={prodForm.availableQuantity}
+                onChange={e => setProdForm(p => ({ ...p, availableQuantity: Number(e.target.value) }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold mb-1">Image URL</label>
+              <input
+                value={prodForm.imageUrl}
+                onChange={e => setProdForm(p => ({ ...p, imageUrl: e.target.value }))}
+                placeholder="https://..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold mb-1">Description</label>
+              <textarea
+                rows={2}
+                value={prodForm.description}
+                onChange={e => setProdForm(p => ({ ...p, description: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 font-semibold">
+            <input
+              type="checkbox"
+              checked={prodForm.isPublished}
+              onChange={e => setProdForm(p => ({ ...p, isPublished: e.target.checked }))}
+            />
+            <span>Publish immediately to live Customer Application</span>
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setProductModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#176B45] text-white font-bold">
+              {editingProduct ? 'Save Changes' : 'Add & Publish Product'}
+            </button>
+          </div>
+        </form>
       </AdminModal>
     </div>
   );

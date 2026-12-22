@@ -232,4 +232,85 @@ describe('Admin Cross-Portal Database Sync Workflows', () => {
     expect(mockRemoveChannel).toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  it('seeds starter Pure Krishi catalogue idempotently and skips existing product names', async () => {
+    const insertFn = vi.fn().mockResolvedValue({ error: null });
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'products') {
+        return {
+          select: vi.fn().mockResolvedValue({
+            data: [{ name: 'Himalayan Golden Shimla Apples' }],
+            error: null,
+          }),
+          insert: insertFn,
+        };
+      }
+      return {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: { name: 'Super Admin', role: 'super_admin' } }),
+        insert: vi.fn().mockResolvedValue({ error: null }),
+      };
+    });
+
+    const result = await adminApi.seedStarterCatalogue([
+      {
+        name: 'Himalayan Golden Shimla Apples',
+        category: 'Fruits',
+        price: 160,
+        unit: '1 kg (4 pcs)',
+        availableQuantity: 190,
+      },
+      {
+        name: 'Certified Organic Heirloom Tomatoes',
+        category: 'Vegetables',
+        price: 48,
+        unit: '1 kg pack',
+        availableQuantity: 450,
+      },
+    ]);
+
+    expect(result).toEqual({ inserted: 1, skipped: 1 });
+    expect(insertFn).toHaveBeenCalledWith([
+      expect.objectContaining({
+        name: 'Certified Organic Heirloom Tomatoes',
+        is_published: true,
+        is_active: true,
+        approval_status: 'approved',
+      }),
+    ]);
+  });
+
+  it('updates customer profile details directly in profiles table with audit log', async () => {
+    const updateFn = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        eq: vi.fn().mockResolvedValue({ error: null }),
+      }),
+    });
+    mockFrom.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { name: 'Old Name', role: 'super_admin' } }),
+      update: updateFn,
+      insert: vi.fn().mockResolvedValue({ error: null }),
+    });
+
+    await adminApi.updateCustomerProfile('cust-123', {
+      name: 'Ananya Sharma',
+      phone: '+91 98200 44556',
+      location: 'Mumbai, Maharashtra',
+      organization: 'Household',
+      status: 'active',
+    });
+
+    expect(updateFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Ananya Sharma',
+        phone: '+91 98200 44556',
+        location: 'Mumbai, Maharashtra',
+        organization: 'Household',
+        status: 'active',
+      }),
+    );
+  });
 });

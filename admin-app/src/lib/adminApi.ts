@@ -390,6 +390,41 @@ export const adminApi = {
     await writeAuditLog('ADMIN_CUSTOMER_STATUS_UPDATED', 'profiles', customerId, prev, { status });
   },
 
+  async updateCustomerProfile(
+    customerId: string,
+    updates: {
+      name: string;
+      phone?: string;
+      location?: string;
+      organization?: string;
+      status?: 'active' | 'pending' | 'suspended';
+    },
+  ) {
+    const sb = requireSupabase();
+    const { data: prev } = await sb
+      .from('profiles')
+      .select('name, phone, location, organization, status')
+      .eq('id', customerId)
+      .maybeSingle();
+
+    const payload: Record<string, unknown> = {
+      name: updates.name.trim(),
+      phone: updates.phone?.trim() || null,
+      location: updates.location?.trim() || null,
+      organization: updates.organization?.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.status) payload.status = updates.status;
+
+    const { error } = await sb
+      .from('profiles')
+      .update(payload)
+      .eq('id', customerId)
+      .eq('role', 'customer');
+    if (error) throw new Error(error.message);
+    await writeAuditLog('ADMIN_CUSTOMER_PROFILE_UPDATED', 'profiles', customerId, prev, payload);
+  },
+
   async fetchCustomerFeedback(): Promise<CustomerFeedback[]> {
     const sb = requireSupabase();
     const { data, error } = await sb
@@ -1091,6 +1126,8 @@ export const adminApi = {
     if (updates.mrp !== undefined) payload.mrp = updates.mrp;
     if (updates.unit !== undefined) payload.unit = updates.unit;
     if (updates.availableQuantity !== undefined) payload.available_quantity = Number(updates.availableQuantity);
+    if (updates.farmerName !== undefined) payload.farmer_name = updates.farmerName;
+    if (updates.farmerLocation !== undefined) payload.farmer_location = updates.farmerLocation;
     if (updates.imageUrl !== undefined) payload.image_url = updates.imageUrl;
     if (updates.description !== undefined) payload.description = updates.description;
     if (updates.verificationBadge !== undefined) payload.verification_badge = updates.verificationBadge;
@@ -1113,6 +1150,76 @@ export const adminApi = {
     const { error } = await sb.from('products').delete().eq('id', productId);
     if (error) throw new Error(error.message);
     await writeAuditLog('ADMIN_PRODUCT_DELETED', 'products', productId, prev, null);
+  },
+
+  async seedStarterCatalogue(
+    items: Array<{
+      name: string;
+      category: string;
+      price: number;
+      mrp?: number;
+      unit: string;
+      availableQuantity: number;
+      farmerName?: string;
+      farmerLocation?: string;
+      farmName?: string;
+      harvestBatchId?: string;
+      verificationBadge?: string;
+      imageUrl?: string;
+      description?: string;
+      nutritionalBenefits?: string[];
+    }>,
+  ): Promise<{ inserted: number; skipped: number }> {
+    const sb = requireSupabase();
+    const { data: sessionData } = await sb.auth.getSession();
+    const adminId = sessionData.session?.user?.id || null;
+
+    const { data: existingRows, error: fetchErr } = await sb.from('products').select('name');
+    if (fetchErr) throw new Error(fetchErr.message);
+
+    const existingNames = new Set(
+      (existingRows || []).map(r => String(r.name || '').trim().toLowerCase()),
+    );
+    const toInsert = items.filter(it => !existingNames.has(it.name.trim().toLowerCase()));
+    if (toInsert.length === 0) {
+      return { inserted: 0, skipped: items.length };
+    }
+
+    const now = new Date().toISOString();
+    const payload = toInsert.map(it => ({
+      name: it.name,
+      category: it.category,
+      price: Number(it.price),
+      selling_price: Number(it.price),
+      mrp: it.mrp != null ? Number(it.mrp) : null,
+      unit: it.unit,
+      available_quantity: Number(it.availableQuantity),
+      image_url: it.imageUrl || null,
+      description: it.description || '',
+      nutritional_benefits: it.nutritionalBenefits || [],
+      farmer_name: it.farmerName || 'Pure Krishi Partner Farm',
+      farmer_location: it.farmerLocation || 'India',
+      farm_name: it.farmName || 'Verified Organic Farm',
+      harvest_batch_id: it.harvestBatchId || `BAT-${new Date().getFullYear()}-001`,
+      verification_badge: it.verificationBadge || 'NPOP Organic Certified',
+      approval_status: 'approved',
+      is_published: true,
+      is_active: true,
+      is_locked_for_customers: false,
+      low_stock_threshold: 25,
+      approved_by: adminId,
+      approved_at: now,
+    }));
+
+    const { error: insertErr } = await sb.from('products').insert(payload);
+    if (insertErr) throw new Error(insertErr.message);
+
+    await writeAuditLog('ADMIN_CATALOGUE_SEEDED', 'products', 'bulk-starter', null, {
+      inserted: toInsert.length,
+      skipped: items.length - toInsert.length,
+    });
+
+    return { inserted: toInsert.length, skipped: items.length - toInsert.length };
   },
 
   async saveCategory(category: { id?: string; name: string; description?: string; icon: string; isActive: boolean }) {

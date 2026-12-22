@@ -16,10 +16,12 @@ import {
   Archive,
   FlaskConical,
   Layers,
+  Sparkles,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 import { useAdminRealtime } from '../lib/useAdminRealtime';
 import { uploadAdminStorageAsset } from '../lib/supabase';
+import { STARTER_CATALOGUE_PRODUCTS } from '../data/starterCatalogue';
 import { useAdminAuth } from '../lib/auth';
 import { canPerformAdminAction } from '../lib/rbac';
 import {
@@ -44,7 +46,7 @@ export const ProductsPage: React.FC = () => {
   const { user, accessToken } = useAdminAuth();
   const canApprove = canPerformAdminAction(user?.role, 'approve_products');
 
-  const [tab, setTab] = useState<'submissions' | 'catalogue' | 'batches' | 'categories'>('submissions');
+  const [tab, setTab] = useState<'submissions' | 'catalogue' | 'batches' | 'categories'>('catalogue');
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [submissions, setSubmissions] = useState<FarmerProductSubmission[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
@@ -83,6 +85,7 @@ export const ProductsPage: React.FC = () => {
     isPublished: true,
   });
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [seedingCatalogue, setSeedingCatalogue] = useState(false);
 
   // Category modal
   const [catModalOpen, setCatModalOpen] = useState(false);
@@ -246,6 +249,8 @@ export const ProductsPage: React.FC = () => {
           mrp: Number(prodForm.mrp),
           unit: prodForm.unit,
           availableQuantity: Number(prodForm.availableQuantity),
+          farmerName: prodForm.farmerName.trim() || 'Pure Krishi Partner Farm',
+          farmerLocation: prodForm.farmerLocation.trim() || 'India',
           verificationBadge: prodForm.verificationBadge,
           imageUrl: prodForm.imageUrl,
           description: prodForm.description,
@@ -267,6 +272,30 @@ export const ProductsPage: React.FC = () => {
       await loadAll();
     } catch (err) {
       setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Failed to save product' });
+    }
+  };
+
+  const handleSeedStarterCatalogue = async () => {
+    if (!canApprove || seedingCatalogue) return;
+    setSeedingCatalogue(true);
+    try {
+      const { inserted, skipped } = await adminApi.seedStarterCatalogue(STARTER_CATALOGUE_PRODUCTS);
+      setBanner({
+        type: 'success',
+        message:
+          inserted > 0
+            ? `Added ${inserted} Pure Krishi products (including Apples, Tomatoes, Mangoes, Rice & Spices) and published them live to the Customer App! (${skipped} already existed).`
+            : `All ${skipped} starter Pure Krishi products are already present in your catalogue.`,
+      });
+      setTab('catalogue');
+      await loadAll();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Failed to load starter catalogue',
+      });
+    } finally {
+      setSeedingCatalogue(false);
     }
   };
 
@@ -391,13 +420,27 @@ export const ProductsPage: React.FC = () => {
         subtitle="Approve farmer product submissions and publish directly to the live Customer Marketplace via shared Supabase."
         actions={
           canApprove && (
-            <button
-              onClick={openNewProduct}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#176B45] hover:bg-[#104D35] text-white text-xs font-bold shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Live Product</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => void handleSeedStarterCatalogue()}
+                disabled={seedingCatalogue}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100 text-xs font-bold disabled:opacity-60"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>
+                  {seedingCatalogue
+                    ? 'Loading Products...'
+                    : `Load Pure Krishi Products (${STARTER_CATALOGUE_PRODUCTS.length})`}
+                </span>
+              </button>
+              <button
+                onClick={openNewProduct}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#176B45] hover:bg-[#104D35] text-white text-xs font-bold shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Live Product</span>
+              </button>
+            </div>
           )
         }
       />
@@ -542,11 +585,36 @@ export const ProductsPage: React.FC = () => {
           }
         >
           {filteredProducts.length === 0 ? (
-            <EmptyState
-              icon={<PackageCheck className="w-6 h-6" />}
-              title="No products match filters"
-              description="Create a new live product or adjust filters."
-            />
+            <div className="p-8 text-center space-y-4">
+              <EmptyState
+                icon={<PackageCheck className="w-6 h-6" />}
+                title={products.length === 0 ? 'Your live catalogue is currently empty' : 'No products match filters'}
+                description={
+                  products.length === 0
+                    ? 'Load all 31 Pure Krishi starter products (including Himalayan Shimla Apples, Tomatoes, Onions, Mangoes & Spices) in one click, or add a product manually.'
+                    : 'Create a new live product or adjust filters.'
+                }
+              />
+              {canApprove && products.length === 0 && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button
+                    onClick={() => void handleSeedStarterCatalogue()}
+                    disabled={seedingCatalogue}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#176B45] hover:bg-[#104D35] text-white text-xs font-bold shadow-sm disabled:opacity-60"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>{seedingCatalogue ? 'Loading Products...' : `Load All ${STARTER_CATALOGUE_PRODUCTS.length} Products`}</span>
+                  </button>
+                  <button
+                    onClick={openNewProduct}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#176B45] text-[#176B45] dark:text-emerald-300 text-xs font-bold"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Custom Product</span>
+                  </button>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
