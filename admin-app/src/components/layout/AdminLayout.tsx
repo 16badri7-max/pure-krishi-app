@@ -22,6 +22,7 @@ import {
   Moon,
   LogOut,
   Leaf,
+  ChevronDown,
   ChevronRight,
   Search,
   Sparkles,
@@ -68,6 +69,17 @@ const SECTIONS: Array<
   'Financial',
   'Governance',
 ];
+
+type SectionKey = (typeof SECTIONS)[number];
+
+const SECTION_ICONS: Record<SectionKey, React.FC<{ className?: string }>> = {
+  Overview: LayoutDashboard,
+  Customer: Users,
+  Farmer: Tractor,
+  'Warehouse & Cold Storage': Warehouse,
+  Financial: BadgeIndianRupee,
+  Governance: Shield,
+};
 
 const HUB_QUICK_TABS: Partial<Record<AdminModuleKey, Array<{ label: string; tab: string }>>> = {
   customers: [
@@ -123,13 +135,41 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   const notifContainerRef = useRef<HTMLDivElement>(null);
 
   const allowedModules = useMemo(() => getRolePermissions(user?.role), [user?.role]);
+  const currentModuleEntry = useMemo(
+    () =>
+      (Object.entries(MODULE_METADATA) as Array<[AdminModuleKey, (typeof MODULE_METADATA)[AdminModuleKey]]>).find(
+        ([, meta]) => meta.path === location.pathname,
+      ),
+    [location.pathname],
+  );
+  const activeSection: SectionKey = currentModuleEntry?.[1].section || 'Overview';
+  const activeModuleKey: AdminModuleKey | undefined = currentModuleEntry?.[0];
+
+  const [openSections, setOpenSections] = useState<Partial<Record<SectionKey, boolean>>>(() => ({
+    [activeSection]: true,
+  }));
+  const [openHubs, setOpenHubs] = useState<Partial<Record<AdminModuleKey, boolean>>>(() =>
+    activeModuleKey && HUB_QUICK_TABS[activeModuleKey] ? { [activeModuleKey]: true } : {},
+  );
 
   useEffect(() => {
     setMobileOpen(false);
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
-  }, [location.pathname]);
+    setOpenSections(prev => (prev[activeSection] ? prev : { ...prev, [activeSection]: true }));
+    if (activeModuleKey && HUB_QUICK_TABS[activeModuleKey]) {
+      setOpenHubs(prev => (prev[activeModuleKey] ? prev : { ...prev, [activeModuleKey]: true }));
+    }
+  }, [location.pathname, activeSection, activeModuleKey]);
+
+  const toggleSectionDrawer = (section: SectionKey) => {
+    setOpenSections(prev => ({ ...prev, [section]: !prev[section] }));
+  };
+
+  const toggleHubDrawer = (mod: AdminModuleKey) => {
+    setOpenHubs(prev => ({ ...prev, [mod]: !prev[mod] }));
+  };
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -217,13 +257,6 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     .slice(0, 2)
     .map(w => w.charAt(0).toUpperCase())
     .join('');
-
-  const filteredModules = useMemo(() => {
-    const q = quickJump.trim().toLowerCase();
-    return allowedModules.filter(mod =>
-      q ? MODULE_METADATA[mod].label.toLowerCase().includes(q) : true,
-    );
-  }, [allowedModules, quickJump]);
 
   const currentModuleMeta = Object.values(MODULE_METADATA).find(m => m.path === location.pathname);
 
@@ -479,88 +512,192 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             </div>
           </div>
 
-          {/* Independently Scrollable Sidebar Navigation List */}
+          {/* Independently Scrollable Collapsible Section Drawers */}
           <nav
             data-testid="admin-sidebar-scroll"
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-4"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-2"
           >
             {SECTIONS.map(section => {
-              const sectionItems = filteredModules.filter(
+              const allSectionItems = allowedModules.filter(
                 mod => MODULE_METADATA[mod].section === section,
               );
+              const q = quickJump.trim().toLowerCase();
+              const sectionMatchesTitle = q ? section.toLowerCase().includes(q) : true;
+              const matchingModules = allSectionItems.filter(mod => {
+                if (!q) return true;
+                if (MODULE_METADATA[mod].label.toLowerCase().includes(q)) return true;
+                return (HUB_QUICK_TABS[mod] || []).some(st => st.label.toLowerCase().includes(q));
+              });
+              const sectionItems =
+                q && sectionMatchesTitle && matchingModules.length === 0
+                  ? allSectionItems
+                  : matchingModules;
               if (sectionItems.length === 0) return null;
 
+              const isSearching = q.length > 0;
+              const isSectionOpen = isSearching || Boolean(openSections[section]);
+              const isSectionActive = section === activeSection;
+              const SectionIcon = SECTION_ICONS[section];
+              const sectionAlertTotal = allSectionItems.reduce(
+                (sum, mod) => sum + moduleBadgeValue(mod),
+                0,
+              );
+
               return (
-                <div key={section} className="space-y-1">
-                  <div className="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {section}
-                  </div>
-                  {sectionItems.map(mod => {
-                    const Icon = MODULE_ICONS[mod];
-                    const meta = MODULE_METADATA[mod];
-                    const subTabs = HUB_QUICK_TABS[mod];
-                    const isCurrentHub = location.pathname === meta.path;
-                    const badgeCount = moduleBadgeValue(mod);
-                    return (
-                      <div key={mod} className="space-y-1">
-                        <NavLink
-                          to={meta.path}
-                          className={({ isActive }) =>
-                            `flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
-                              isActive
-                                ? 'bg-[#176B45] text-white shadow-[0_2px_8px_rgba(23,107,69,0.22)]'
-                                : 'text-[#17231C] dark:text-slate-300 hover:bg-emerald-50/75 dark:hover:bg-emerald-950/50 hover:text-[#176B45] dark:hover:text-emerald-300'
-                            }`
-                          }
-                        >
-                          {({ isActive }) => (
-                            <>
-                              <span className="flex items-center gap-2.5 truncate">
-                                <Icon
-                                  className={`w-4 h-4 shrink-0 ${
-                                    isActive ? 'text-white' : 'text-[#176B45]/75 dark:text-emerald-400'
-                                  }`}
-                                />
-                                <span className="truncate">{meta.label}</span>
-                              </span>
-                              {badgeCount > 0 && (
-                                <span
-                                  className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums ${
+                <div
+                  key={section}
+                  className={`rounded-xl border transition-colors ${
+                    isSectionOpen
+                      ? 'bg-slate-50/70 dark:bg-[#0B1511]/70 border-slate-200/85 dark:border-emerald-900/50'
+                      : 'bg-white dark:bg-[#0D1914] border-slate-200/60 dark:border-emerald-950/60 hover:border-emerald-300/70 dark:hover:border-emerald-800/60'
+                  }`}
+                >
+                  {/* Collapsible Main Heading Drawer Header */}
+                  <button
+                    type="button"
+                    aria-expanded={isSectionOpen}
+                    onClick={() => toggleSectionDrawer(section)}
+                    className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left rounded-xl transition-colors ${
+                      isSectionOpen
+                        ? 'text-[#104D35] dark:text-emerald-300'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-emerald-950/35'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                          isSectionActive || isSectionOpen
+                            ? 'bg-[#176B45]/12 text-[#176B45] dark:bg-emerald-900/60 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-500 dark:bg-emerald-950/60 dark:text-slate-400'
+                        }`}
+                      >
+                        <SectionIcon className="w-3.5 h-3.5" />
+                      </span>
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider truncate">
+                        {section}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      {sectionAlertTotal > 0 && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200 tabular-nums">
+                          {sectionAlertTotal > 99 ? '99+' : sectionAlertTotal}
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                          isSectionOpen ? 'rotate-180 text-[#176B45] dark:text-emerald-400' : ''
+                        }`}
+                      />
+                    </span>
+                  </button>
+
+                  {/* Drawer Body */}
+                  {isSectionOpen && (
+                    <div className="px-2 pb-2 pt-0.5 space-y-1 border-t border-slate-200/60 dark:border-emerald-950/80">
+                      {sectionItems.map(mod => {
+                        const Icon = MODULE_ICONS[mod];
+                        const meta = MODULE_METADATA[mod];
+                        const subTabs = HUB_QUICK_TABS[mod];
+                        const isCurrentHub = location.pathname === meta.path;
+                        const badgeCount = moduleBadgeValue(mod);
+                        const isHubOpen = Boolean(
+                          subTabs && (isSearching || openHubs[mod] || isCurrentHub),
+                        );
+
+                        return (
+                          <div key={mod} className="space-y-0.5">
+                            <div className="flex items-center gap-1">
+                              <NavLink
+                                to={meta.path}
+                                onClick={() => {
+                                  if (subTabs) setOpenHubs(prev => ({ ...prev, [mod]: true }));
+                                }}
+                                className={({ isActive }) =>
+                                  `flex-1 min-w-0 flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                                     isActive
-                                      ? 'bg-white/20 text-white'
-                                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-                                  }`}
+                                      ? 'bg-[#176B45] text-white shadow-[0_2px_8px_rgba(23,107,69,0.22)]'
+                                      : 'text-[#17231C] dark:text-slate-300 hover:bg-white dark:hover:bg-emerald-950/50 hover:text-[#176B45] dark:hover:text-emerald-300'
+                                  }`
+                                }
+                              >
+                                {({ isActive }) => (
+                                  <>
+                                    <span className="flex items-center gap-2 truncate">
+                                      <Icon
+                                        className={`w-3.5 h-3.5 shrink-0 ${
+                                          isActive
+                                            ? 'text-white'
+                                            : 'text-[#176B45]/80 dark:text-emerald-400'
+                                        }`}
+                                      />
+                                      <span className="truncate">{meta.label}</span>
+                                    </span>
+                                    {badgeCount > 0 && (
+                                      <span
+                                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums ${
+                                          isActive
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+                                        }`}
+                                      >
+                                        {badgeCount > 99 ? '99+' : badgeCount}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                              </NavLink>
+
+                              {subTabs && (
+                                <button
+                                  type="button"
+                                  aria-label={`Toggle ${meta.label} drawer`}
+                                  aria-expanded={isHubOpen}
+                                  onClick={() => toggleHubDrawer(mod)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#176B45] hover:bg-white dark:hover:bg-emerald-950/60 transition-colors shrink-0"
                                 >
-                                  {badgeCount > 99 ? '99+' : badgeCount}
-                                </span>
+                                  <ChevronDown
+                                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                                      isHubOpen ? 'rotate-180 text-[#176B45] dark:text-emerald-400' : ''
+                                    }`}
+                                  />
+                                </button>
                               )}
-                            </>
-                          )}
-                        </NavLink>
-                        {subTabs && (
-                          <div className="pl-7 pr-1 flex flex-wrap gap-1 pt-0.5">
-                            {subTabs.map(st => {
-                              const target = `${meta.path}?tab=${st.tab}`;
-                              const activeTab = isCurrentHub && location.search === `?tab=${st.tab}`;
-                              return (
-                                <NavLink
-                                  key={st.tab}
-                                  to={target}
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
-                                    activeTab
-                                      ? 'bg-emerald-100 dark:bg-emerald-900/70 text-[#104D35] dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-700/60'
-                                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-emerald-950/40 hover:text-slate-800 dark:hover:text-slate-200'
-                                  }`}
-                                >
-                                  {st.label}
-                                </NavLink>
-                              );
-                            })}
+                            </div>
+
+                            {subTabs && isHubOpen && (
+                              <div className="ml-4 pl-2.5 border-l-2 border-emerald-500/25 space-y-0.5 py-0.5">
+                                {subTabs.map(st => {
+                                  const target = `${meta.path}?tab=${st.tab}`;
+                                  const activeTab =
+                                    isCurrentHub && location.search === `?tab=${st.tab}`;
+                                  return (
+                                    <NavLink
+                                      key={st.tab}
+                                      to={target}
+                                      className={`flex items-center gap-2 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                                        activeTab
+                                          ? 'bg-emerald-100/90 dark:bg-emerald-900/70 text-[#104D35] dark:text-emerald-200'
+                                          : 'text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-emerald-950/40 hover:text-[#176B45] dark:hover:text-emerald-200'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                          activeTab
+                                            ? 'bg-[#176B45] dark:bg-emerald-300'
+                                            : 'bg-slate-300 dark:bg-slate-600'
+                                        }`}
+                                      />
+                                      <span className="truncate">{st.label}</span>
+                                    </NavLink>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}

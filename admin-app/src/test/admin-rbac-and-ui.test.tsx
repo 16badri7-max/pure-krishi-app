@@ -142,7 +142,7 @@ describe('Pure Krishi Admin RBAC & Security Matrix', () => {
     });
   });
 
-  it('organizes sidebar modules into Customer, Farmer, Warehouse & Cold Storage, and Financial divisions', () => {
+  it('renders collapsible drawers for main headings and sub-hubs with independent scrolling', () => {
     expect(MODULE_METADATA.customers.section).toBe('Customer');
     expect(MODULE_METADATA.orders.section).toBe('Customer');
     expect(MODULE_METADATA.products.section).toBe('Customer');
@@ -170,14 +170,41 @@ describe('Pure Krishi Admin RBAC & Security Matrix', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Customer')).toBeInTheDocument();
-    expect(screen.getByText('Farmer')).toBeInTheDocument();
-    expect(screen.getByText('Warehouse & Cold Storage')).toBeInTheDocument();
-    expect(screen.getByText('Financial')).toBeInTheDocument();
+    const customerDrawerBtn = screen.getByRole('button', { name: /^Customer$/i });
+    const warehouseDrawerBtn = screen.getByRole('button', { name: /^Warehouse & Cold Storage$/i });
+    const financialDrawerBtn = screen.getByRole('button', { name: /^Financial$/i });
+    const farmerDrawerBtn = screen.getByRole('button', { name: /^Farmer$/i });
+
+    // Only active section ('Customer') is open initially; inactive headings start collapsed
+    expect(customerDrawerBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(warehouseDrawerBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(financialDrawerBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(farmerDrawerBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Cold Storage')).not.toBeInTheDocument();
+
+    // Open Warehouse & Cold Storage main drawer and its sub-drawer
+    fireEvent.click(warehouseDrawerBtn);
+    expect(warehouseDrawerBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Inventory & Stock')).toBeInTheDocument();
+    expect(screen.queryByText('Cold Storage')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Toggle Warehouses & Cold Storage drawer/i }));
     expect(screen.getByText('Cold Storage')).toBeInTheDocument();
+
+    // Open Financial and Farmer drawers and expand their hub sub-drawers
+    fireEvent.click(financialDrawerBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Toggle Finance & Ledgers drawer/i }));
     expect(screen.getByText('Farmer Payouts')).toBeInTheDocument();
+
+    fireEvent.click(farmerDrawerBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Toggle Farmer Hub \(All\) drawer/i }));
     expect(screen.getByText('Demands & Contracts')).toBeInTheDocument();
-    expect(screen.getByText(/DEMAND-FIRST/i)).toBeInTheDocument();
+
+    // Verify filter auto-expands matching items across sections
+    fireEvent.change(screen.getByPlaceholderText(/Filter modules/i), {
+      target: { value: 'Audit Logs' },
+    });
+    expect(screen.getByText('Audit Logs')).toBeInTheDocument();
 
     // Verify independent scroll containers and non-overlapping topbar/sidebar geometry
     const sidebarAside = screen.getByRole('complementary', { name: /Admin sidebar navigation/i });
@@ -188,5 +215,6 @@ describe('Pure Krishi Admin RBAC & Security Matrix', () => {
     expect(sidebarAside.className).not.toContain('z-50');
     expect(sidebarNav.className).toContain('overflow-y-auto');
     expect(mainScroll.className).toContain('overflow-y-auto');
+    expect(screen.getByText(/DEMAND-FIRST/i)).toBeInTheDocument();
   });
 });
