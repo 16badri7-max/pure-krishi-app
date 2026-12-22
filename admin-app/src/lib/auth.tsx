@@ -24,28 +24,37 @@ export interface AdminAuthContextValue {
 
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
 
-async function fetchActiveAdminProfile(userId: string): Promise<AdminUserProfile | null> {
-  if (!supabase) return null;
+async function fetchActiveAdminProfile(
+  userId: string,
+): Promise<{ profile: AdminUserProfile | null; errorMessage?: string }> {
+  if (!supabase) return { profile: null, errorMessage: 'Supabase client is not initialized.' };
   const { data, error } = await supabase
     .from('profiles')
     .select('id, email, name, phone, avatar_url, organization, location, role, status, created_at, updated_at')
     .eq('id', userId)
     .maybeSingle();
 
-  if (error || !data) return null;
+  if (error) {
+    return { profile: null, errorMessage: error.message };
+  }
+  if (!data) {
+    return { profile: null };
+  }
 
   return {
-    id: String(data.id),
-    email: String(data.email),
-    name: String(data.name || 'Admin User'),
-    phone: data.phone ? String(data.phone) : undefined,
-    avatarUrl: data.avatar_url ? String(data.avatar_url) : undefined,
-    organization: data.organization ? String(data.organization) : undefined,
-    location: data.location ? String(data.location) : undefined,
-    role: data.role as AnyPlatformRole,
-    status: (data.status as AdminUserProfile['status']) || 'active',
-    createdAt: String(data.created_at),
-    updatedAt: data.updated_at ? String(data.updated_at) : undefined,
+    profile: {
+      id: String(data.id),
+      email: String(data.email),
+      name: String(data.name || 'Admin User'),
+      phone: data.phone ? String(data.phone) : undefined,
+      avatarUrl: data.avatar_url ? String(data.avatar_url) : undefined,
+      organization: data.organization ? String(data.organization) : undefined,
+      location: data.location ? String(data.location) : undefined,
+      role: data.role as AnyPlatformRole,
+      status: (data.status as AdminUserProfile['status']) || 'active',
+      createdAt: String(data.created_at),
+      updatedAt: data.updated_at ? String(data.updated_at) : undefined,
+    },
   };
 }
 
@@ -110,7 +119,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const session = sessionData.session;
       if (session?.user) {
         // Always verify authoritative role & status against database profiles (never user_metadata)
-        const profile = await fetchActiveAdminProfile(session.user.id);
+        const { profile } = await fetchActiveAdminProfile(session.user.id);
         if (profile && profile.status === 'active' && isAuthorizedAdminRole(profile.role)) {
           commitSession(profile, session.access_token);
           return;
@@ -168,7 +177,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         clearSessionState();
         return;
       }
-      const profile = await fetchActiveAdminProfile(session.user.id);
+      const { profile } = await fetchActiveAdminProfile(session.user.id);
       if (profile && profile.status === 'active' && isAuthorizedAdminRole(profile.role)) {
         commitSession(profile, session.access_token);
       } else {
@@ -198,10 +207,16 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         throw new Error(error?.message || 'Invalid administrator credentials.');
       }
 
-      const profile = await fetchActiveAdminProfile(data.user.id);
+      const { profile, errorMessage } = await fetchActiveAdminProfile(data.user.id);
+      if (errorMessage) {
+        await supabase.auth.signOut();
+        throw new Error(`Unable to verify administrator profile from database: ${errorMessage}`);
+      }
       if (!profile) {
         await supabase.auth.signOut();
-        throw new Error('Access denied: No profile found for this account.');
+        throw new Error(
+          `Access denied: No row found in public.profiles for ${cleanEmail} (Auth UID: ${data.user.id}). Insert/promote this user as super_admin in Supabase SQL Editor and sign in again.`,
+        );
       }
       if (profile.status !== 'active') {
         await supabase.auth.signOut();

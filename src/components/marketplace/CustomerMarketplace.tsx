@@ -23,7 +23,11 @@ import {
   User,
   PhoneCall,
   FileText,
-  Lock
+  Lock,
+  Smartphone,
+  CreditCard,
+  Banknote,
+  Landmark,
 } from 'lucide-react';
 
 // Lazy-load 3D sections (heavy — won't block initial render)
@@ -117,6 +121,9 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
   );
   const [customerPhone, setCustomerPhone] = useState('+91 98200 44556');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cod' | 'card'>('upi');
+  const [upiApp, setUpiApp] = useState<'GPay' | 'PhonePe' | 'Paytm' | 'BHIM'>('GPay');
+  const [upiId, setUpiId] = useState('');
+  const [cardSubMode, setCardSubMode] = useState<'card' | 'netbanking'>('card');
   const [deliverySlot, setDeliverySlot] = useState('Tomorrow Morning (07:00 AM - 10:00 AM)');
 
   const activeCategoryNames = state.categories.filter(c => c.isActive).map(c => c.name);
@@ -636,7 +643,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                       </div>
                     ))}
                     <div className="flex justify-between font-bold text-sm text-[#104D35] pt-1 border-t border-gray-200">
-                      <span>Total Paid:</span>
+                      <span>Total ({(trackingOrder.paymentMethod || 'upi').toUpperCase()} • {trackingOrder.paymentStatus || 'Paid'}):</span>
                       <span>₹{trackingOrder.totalAmount}</span>
                     </div>
                   </div>
@@ -661,7 +668,10 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                   <div className="flex justify-between items-center">
                     <div>
                       <span className="font-mono font-bold text-[#176B45]">{ord.id}</span>
-                      <p className="text-gray-500 text-[11px]">{new Date(ord.orderDate).toLocaleDateString()} • {ord.items.length} Items</p>
+                      <p className="text-gray-500 text-[11px]">
+                        {new Date(ord.orderDate).toLocaleDateString()} • {ord.items.length} Items •{' '}
+                        <span className="uppercase font-semibold">{ord.paymentMethod || 'upi'}</span> ({ord.paymentStatus || 'Paid'})
+                      </p>
                     </div>
                     <div className="text-right">
                       <span className="font-bold text-sm text-[#104D35]">₹{ord.totalAmount}</span>
@@ -1117,54 +1127,155 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#17231C] mb-1">Payment Method</label>
-              <div className="grid grid-cols-3 gap-2">
+            <div className="space-y-2.5 bg-[#F6FAF6] p-3.5 rounded-xl border border-[#176B45]/20">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-extrabold text-[#17231C]">
+                  Select Payment Mode to Confirm Order *
+                </label>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-[#104D35]">
+                  3 Options
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('upi')}
-                  className={`p-2.5 rounded-xl border text-center text-xs font-bold ${
-                    paymentMethod === 'upi' ? 'bg-[#F0F7F0] border-[#176B45] text-[#176B45]' : 'bg-white border-gray-200'
+                  className={`p-3 rounded-xl border-2 text-left text-xs transition-all flex items-start gap-2 ${
+                    paymentMethod === 'upi'
+                      ? 'bg-white border-[#176B45] text-[#104D35] shadow-sm'
+                      : 'bg-white/70 border-gray-200 text-gray-700 hover:border-[#176B45]/40'
                   }`}
                 >
-                  UPI (GPay / PhonePe)
+                  <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-[#176B45]" />
+                  <div>
+                    <div className="font-bold">UPI</div>
+                    <div className="text-[10px] text-gray-500">GPay / PhonePe / Paytm</div>
+                  </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cod')}
-                  className={`p-2.5 rounded-xl border text-center text-xs font-bold ${
-                    paymentMethod === 'cod' ? 'bg-[#F0F7F0] border-[#176B45] text-[#176B45]' : 'bg-white border-gray-200'
+                  className={`p-3 rounded-xl border-2 text-left text-xs transition-all flex items-start gap-2 ${
+                    paymentMethod === 'cod'
+                      ? 'bg-white border-[#176B45] text-[#104D35] shadow-sm'
+                      : 'bg-white/70 border-gray-200 text-gray-700 hover:border-[#176B45]/40'
                   }`}
                 >
-                  Cash on Delivery
+                  <Banknote className="w-4 h-4 shrink-0 mt-0.5 text-[#176B45]" />
+                  <div>
+                    <div className="font-bold">Cash on Delivery</div>
+                    <div className="text-[10px] text-gray-500">Pay at doorstep</div>
+                  </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('card')}
-                  className={`p-2.5 rounded-xl border text-center text-xs font-bold ${
-                    paymentMethod === 'card' ? 'bg-[#F0F7F0] border-[#176B45] text-[#176B45]' : 'bg-white border-gray-200'
+                  className={`p-3 rounded-xl border-2 text-left text-xs transition-all flex items-start gap-2 ${
+                    paymentMethod === 'card'
+                      ? 'bg-white border-[#176B45] text-[#104D35] shadow-sm'
+                      : 'bg-white/70 border-gray-200 text-gray-700 hover:border-[#176B45]/40'
                   }`}
                 >
-                  Card / NetBanking
+                  <CreditCard className="w-4 h-4 shrink-0 mt-0.5 text-[#176B45]" />
+                  <div>
+                    <div className="font-bold">Card / NetBanking</div>
+                    <div className="text-[10px] text-gray-500">Debit, Credit or Bank</div>
+                  </div>
                 </button>
               </div>
+
+              {paymentMethod === 'upi' && (
+                <div className="bg-white rounded-xl border border-emerald-200 p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['GPay', 'PhonePe', 'Paytm', 'BHIM'] as const).map(app => (
+                      <button
+                        key={app}
+                        type="button"
+                        onClick={() => setUpiApp(app)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                          upiApp === app
+                            ? 'bg-[#176B45] text-white border-[#176B45]'
+                            : 'bg-gray-50 text-gray-700 border-gray-200'
+                        }`}
+                      >
+                        {app}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={upiId}
+                    onChange={e => setUpiId(e.target.value)}
+                    placeholder={`Optional ${upiApp} UPI ID (e.g. name@okaxis)`}
+                    className="w-full rounded-lg border border-gray-200 px-3 py-1.5 text-xs"
+                  />
+                  <p className="text-[10px] text-emerald-800">
+                    Recorded as <strong>UPI ({upiApp}) • Paid</strong> in order confirmation & Admin ledger (no real money is debited in demo checkout).
+                  </p>
+                </div>
+              )}
+
+              {paymentMethod === 'cod' && (
+                <div className="bg-amber-50/80 rounded-xl border border-amber-200 p-3 text-[11px] text-amber-950">
+                  Pay <strong>₹{cartSubtotal + effectiveDeliveryFee}</strong> in cash or UPI scan upon delivery during <strong>{deliverySlot}</strong>. Recorded as <strong>COD • Pending</strong> until collected.
+                </div>
+              )}
+
+              {paymentMethod === 'card' && (
+                <div className="bg-white rounded-xl border border-emerald-200 p-3 space-y-2 text-xs">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCardSubMode('card')}
+                      className={`flex-1 py-1.5 px-2.5 rounded-lg font-bold border flex items-center justify-center gap-1.5 ${
+                        cardSubMode === 'card'
+                          ? 'bg-[#176B45] text-white border-[#176B45]'
+                          : 'bg-gray-50 text-gray-700 border-gray-200'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" /> Debit / Credit Card
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCardSubMode('netbanking')}
+                      className={`flex-1 py-1.5 px-2.5 rounded-lg font-bold border flex items-center justify-center gap-1.5 ${
+                        cardSubMode === 'netbanking'
+                          ? 'bg-[#176B45] text-white border-[#176B45]'
+                          : 'bg-gray-50 text-gray-700 border-gray-200'
+                      }`}
+                    >
+                      <Landmark className="w-3.5 h-3.5" /> NetBanking
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-emerald-800">
+                    Do not enter real card details. Confirmation records <strong>{cardSubMode === 'card' ? 'CARD' : 'NETBANKING'} • Paid</strong> for order testing and syncs with Admin.
+                  </p>
+                </div>
+              )}
             </div>
 
-            <div className="flex justify-end space-x-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsCheckoutOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-100 rounded-xl"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isCheckingOut}
-                className="px-5 py-2 text-xs font-bold text-white bg-[#176B45] hover:bg-[#104D35] disabled:opacity-50 rounded-xl shadow-md transition-all"
-              >
-                {isCheckingOut ? 'Placing Order...' : `Confirm Order (₹${cartSubtotal + effectiveDeliveryFee})`}
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 sticky bottom-0 bg-white">
+              <div className="text-[11px] text-gray-600">
+                Mode: <strong className="uppercase text-[#104D35]">{paymentMethod}</strong>
+              </div>
+              <div className="flex space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-100 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCheckingOut}
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#176B45] hover:bg-[#104D35] disabled:opacity-50 rounded-xl shadow-md transition-all"
+                >
+                  {isCheckingOut
+                    ? 'Confirming Order...'
+                    : `Confirm Order (${paymentMethod.toUpperCase()} • ₹${cartSubtotal + effectiveDeliveryFee})`}
+                </button>
+              </div>
             </div>
           </form>
         </Modal>
@@ -1187,6 +1298,23 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
               <p className="text-xs text-gray-600 mt-1">
                 Your fresh produce is being picked and packed at the Bhiwandi Regional Agro-Hub for delivery by {deliverySlot}.
               </p>
+              <div className="mt-3 p-3 rounded-xl bg-[#FAF8F0] border border-[#176B45]/15 text-xs flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                <span>
+                  Payment Mode:{' '}
+                  <strong className="uppercase text-[#104D35]">
+                    {orderSuccess.paymentMethod || paymentMethod}
+                  </strong>
+                </span>
+                <span>
+                  Status:{' '}
+                  <strong className="text-[#176B45]">
+                    {orderSuccess.paymentStatus || (paymentMethod === 'cod' ? 'Pending' : 'Paid')}
+                  </strong>
+                </span>
+                <span>
+                  Total: <strong>₹{orderSuccess.totalAmount}</strong>
+                </span>
+              </div>
             </div>
             <div className="flex justify-center space-x-2 pt-2">
               <button

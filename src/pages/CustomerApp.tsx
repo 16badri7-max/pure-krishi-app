@@ -5,7 +5,7 @@ import { CustomerMarketplace } from '../components/marketplace/CustomerMarketpla
 import { useAuth } from '../lib/auth';
 import { centralApi } from '../lib/centralApi';
 import { subscribeCustomerRealtime } from '../lib/realtime';
-import { centralBackendUrl, isSupabaseConfigured } from '../lib/supabase';
+import { centralBackendUrl, isSupabaseConfigured, resendSignupConfirmationEmail } from '../lib/supabase';
 import { Modal } from '../components/common/Modal';
 import { useStore } from '../services/useStore';
 import logoImg from '../assets/logo.jpg';
@@ -23,7 +23,9 @@ export const CustomerApp: React.FC = () => {
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
 
   // Sync approved products, customer orders, and live Supabase Realtime updates
   useEffect(() => {
@@ -58,6 +60,7 @@ export const CustomerApp: React.FC = () => {
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfoMsg('');
     setLoading(true);
     try {
       await loginWithEmailPassword(email, password, 'customer');
@@ -69,19 +72,48 @@ export const CustomerApp: React.FC = () => {
     }
   };
 
+  const handleResendConfirmation = async () => {
+    if (!email.trim()) {
+      setError('Enter your registered email address first.');
+      return;
+    }
+    setResending(true);
+    setInfoMsg('');
+    try {
+      await resendSignupConfirmationEmail(email);
+      setError('');
+      setInfoMsg(
+        `Verification email re-sent to ${email.trim().toLowerCase()}. Open the link (check Spam/Junk too) and then sign in.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+    } finally {
+      setResending(false);
+    }
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfoMsg('');
     setLoading(true);
     try {
       await registerPublicAccount({ name, email, password, phone, role: 'customer' });
       setAuthModalOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed');
+      const msg = err instanceof Error ? err.message : 'Registration failed';
+      if (msg.toLowerCase().includes('account registered')) {
+        setInfoMsg(msg);
+        setMode('login');
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
   };
+
+  const isEmailUnconfirmedError = /email not confirmed/i.test(error);
 
   const handleOtpVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,7 +241,34 @@ export const CustomerApp: React.FC = () => {
             )}
           </div>
 
-          {error && <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 font-semibold">{error}</div>}
+          {infoMsg && (
+            <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-semibold">
+              {infoMsg}
+            </div>
+          )}
+
+          {error && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 space-y-2">
+              <div className="font-semibold">{error}</div>
+              {isEmailUnconfirmedError && (
+                <div className="text-[11px] text-rose-800 space-y-2 pt-1 border-t border-rose-200/70">
+                  <p>
+                    Supabase requires email confirmation before first sign-in. Click the link in your inbox/spam, or ask the Admin to click <strong>Confirm user</strong> in Supabase Dashboard → Authentication → Users.
+                  </p>
+                  {isSupabaseConfigured && (
+                    <button
+                      type="button"
+                      disabled={resending}
+                      onClick={() => void handleResendConfirmation()}
+                      className="px-3 py-1.5 rounded-lg bg-[#176B45] hover:bg-[#104D35] text-white font-bold disabled:opacity-60"
+                    >
+                      {resending ? 'Sending...' : 'Resend Confirmation Email'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {mode === 'login' && (
             <form onSubmit={handleEmailLogin} className="space-y-3">

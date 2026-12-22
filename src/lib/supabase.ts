@@ -57,6 +57,19 @@ export async function signOutSupabase(): Promise<void> {
   await supabase.auth.signOut();
 }
 
+export async function resendSignupConfirmationEmail(email: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase Auth is not configured.');
+  }
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim().toLowerCase(),
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
 if (!isSupabaseConfigured) {
   console.info(
     '🌱 Pure Krishi is currently operating in offline-first mode with full persistent repository support. To connect to your Supabase PostgreSQL instance, set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.'
