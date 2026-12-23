@@ -456,7 +456,7 @@ CREATE TABLE IF NOT EXISTS payments (
   entity_id       TEXT NOT NULL,
   amount          NUMERIC(14,2) NOT NULL,
   payment_method  TEXT NOT NULL,
-  status          TEXT DEFAULT 'Success'
+  status          TEXT DEFAULT 'Pending'
     CHECK (status IN ('Success','Pending','Failed')),
   transaction_ref TEXT UNIQUE NOT NULL,
   recorded_at     TIMESTAMPTZ DEFAULT NOW()

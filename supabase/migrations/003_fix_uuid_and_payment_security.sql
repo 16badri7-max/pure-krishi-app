@@ -45,11 +45,13 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 2. SAFE PAYMENT DEFAULT ON customer_orders (never default unverified to Paid)
---    Does not modify existing historical rows.
+-- 2. SAFE PAYMENT DEFAULTS ON customer_orders & payments
+--    (never default unverified payments to Paid/Success; does not alter existing rows)
 -- ---------------------------------------------------------------------------
 ALTER TABLE public.customer_orders
   ALTER COLUMN payment_status SET DEFAULT 'Pending';
+ALTER TABLE public.payments
+  ALTER COLUMN status SET DEFAULT 'Pending';
 
 -- Ensure additive notification metadata columns exist (matches 002)
 ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS recipient_role TEXT;
