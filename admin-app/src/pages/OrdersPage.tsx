@@ -330,11 +330,16 @@ export const OrdersPage: React.FC = () => {
                         <div className="text-[11px] text-slate-400">
                           {ord.shippingAddress}
                         </div>
+                        {ord.deliverySlot && (
+                          <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold mt-0.5">
+                            Slot: {ord.deliverySlot}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-extrabold">₹{ord.totalAmount.toLocaleString('en-IN')}</div>
                         <div className="text-[11px] text-slate-500 uppercase">
-                          {ord.paymentMethod || 'UPI'} • {ord.paymentStatus || 'Paid'}
+                          {ord.paymentMethod || 'UPI'} • {ord.paymentStatus || 'Pending'}
                         </div>
                       </td>
                       <td className="px-4 py-3">

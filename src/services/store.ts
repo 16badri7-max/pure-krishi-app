@@ -807,7 +807,7 @@ class StoreManager {
     shippingAddress: string,
     customerPhone: string,
     options?: {
-      paymentMethod?: 'upi' | 'cod' | 'card';
+      paymentMethod?: 'upi' | 'cod' | 'card' | 'netbanking';
       deliverySlot?: string;
       idempotencyKey?: string;
     }
@@ -859,7 +859,8 @@ class StoreManager {
       orderDate: new Date().toISOString(),
       estimatedDelivery: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       paymentMethod: options?.paymentMethod || 'upi',
-      paymentStatus: options?.paymentMethod === 'cod' ? 'Pending' : 'Paid',
+      // Never mark unverified payments as Paid without confirmed gateway verification
+      paymentStatus: 'Pending',
       deliverySlot: options?.deliverySlot || 'Tomorrow Morning (07:00 AM - 10:00 AM)',
       assignedWarehouseId: this.state.warehouses[0]?.id,
       assignedFarmerName: validatedItems[0]?.product.farmerName,

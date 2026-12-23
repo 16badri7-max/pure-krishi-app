@@ -69,7 +69,7 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_type_check
 -- 4. CUSTOMER COMPLAINTS & FEEDBACK TABLE
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS customer_feedback (
-  id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_id    UUID REFERENCES profiles(id) ON DELETE SET NULL,
   customer_name  TEXT NOT NULL,
   customer_email TEXT,
@@ -919,7 +919,7 @@ BEGIN
   IF v_subtotal >= 999 THEN v_delivery_fee := 0; END IF;
   v_total := v_subtotal + v_delivery_fee;
   v_order_number := 'ORD-CUST-' || to_char(NOW(), 'YYMMDD') || '-'
-                    || substr(replace(uuid_generate_v4()::TEXT, '-', ''), 1, 5);
+                    || substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 5);
 
   INSERT INTO customer_orders (
     customer_id, customer_name, customer_phone, shipping_address,
@@ -929,7 +929,7 @@ BEGIN
     v_user_id, p_customer_name, p_customer_phone, p_shipping_address,
     v_subtotal, v_delivery_fee, v_total, 'Order Placed', v_order_number,
     p_payment_method,
-    CASE WHEN p_payment_method = 'cod' THEN 'Pending' ELSE 'Paid' END,
+    'Pending',
     p_delivery_slot, NOW() + INTERVAL '24 hours', p_idempotency_key
   )
   RETURNING id INTO v_order_id;
@@ -957,7 +957,7 @@ BEGIN
   VALUES (
     'Customer Checkout', v_order_id::TEXT, v_total,
     UPPER(p_payment_method),
-    CASE WHEN p_payment_method = 'cod' THEN 'Pending' ELSE 'Success' END,
+    'Pending',
     'TXN-' || v_order_number
   );
 
@@ -1204,7 +1204,7 @@ BEGIN
       v_order.total_amount,
       UPPER(COALESCE(v_order.payment_method, 'UPI')),
       'Refunded',
-      'RFD-' || COALESCE(v_order.order_number, substr(p_order_id::TEXT, 1, 8)) || '-' || substr(replace(uuid_generate_v4()::TEXT, '-', ''), 1, 4)
+      'RFD-' || COALESCE(v_order.order_number, substr(p_order_id::TEXT, 1, 8)) || '-' || substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 4)
     );
     v_refund_recorded := TRUE;
   END IF;

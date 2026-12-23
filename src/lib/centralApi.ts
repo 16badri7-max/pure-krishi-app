@@ -177,11 +177,13 @@ export const centralApi = {
   async placeCustomerOrder(params: {
     shippingAddress: string;
     customerPhone: string;
-    paymentMethod?: 'upi' | 'cod' | 'card';
+    paymentMethod?: 'upi' | 'cod' | 'card' | 'netbanking';
     deliverySlot?: string;
     idempotencyKey?: string;
   }): Promise<CustomerOrder> {
     const state = store.getState();
+    const paymentMethod = params.paymentMethod || 'upi';
+    const deliverySlot = params.deliverySlot || 'Tomorrow Morning (07:00 AM - 10:00 AM)';
     const idempotencyKey = params.idempotencyKey || `idem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const liveConnected = Boolean(centralBackendUrl || isSupabaseConfigured);
 
@@ -196,46 +198,73 @@ export const centralApi = {
         );
       }
 
+      let rpcResult: Record<string, unknown> | null = null;
       if (centralBackendUrl) {
-        await callBackend('/orders', {
+        rpcResult = await callBackend<Record<string, unknown>>('/orders', {
           method: 'POST',
           body: JSON.stringify({
+            customerName: state.currentUser.name,
             shippingAddress: params.shippingAddress,
             customerPhone: params.customerPhone,
-            paymentMethod: params.paymentMethod || 'upi',
-            deliverySlot: params.deliverySlot,
+            paymentMethod,
+            deliverySlot,
             idempotencyKey,
             items: state.cart.map(i => ({ productId: i.product.id, quantity: i.quantity })),
           }),
         });
       } else {
-        await placeCustomerOrderViaRPC({
+        rpcResult = await placeCustomerOrderViaRPC({
           customerName: state.currentUser.name,
           customerPhone: params.customerPhone,
           shippingAddress: params.shippingAddress,
-          paymentMethod: params.paymentMethod || 'upi',
-          deliverySlot: params.deliverySlot || 'Tomorrow Morning (07:00 AM - 10:00 AM)',
+          paymentMethod,
+          deliverySlot,
           items: state.cart.map(i => ({ product_id: i.product.id, quantity: i.quantity })),
           idempotencyKey,
         });
       }
 
       const placedOrder = store.checkoutCustomerOrder(params.shippingAddress, params.customerPhone, {
-        paymentMethod: params.paymentMethod,
-        deliverySlot: params.deliverySlot,
+        paymentMethod,
+        deliverySlot,
         idempotencyKey,
       });
+
+      const serverOrderId = rpcResult?.order_number ? String(rpcResult.order_number) : undefined;
+      const serverDbId = rpcResult?.id ? String(rpcResult.id) : undefined;
+      const serverPaymentStatus =
+        (rpcResult?.payment_status as CustomerOrder['paymentStatus']) || 'Pending';
+
       await Promise.all([
         this.getApprovedCatalogue().catch(() => []),
         this.syncCustomerOrders().catch(() => []),
       ]);
-      const latestRemote = store.getState().customerOrders[0];
-      return latestRemote || placedOrder;
+
+      const remoteMatch = serverOrderId
+        ? store.getState().customerOrders.find(o => o.id === serverOrderId || o.dbId === serverDbId)
+        : store.getState().customerOrders[0];
+
+      return (
+        remoteMatch || {
+          ...placedOrder,
+          id: serverOrderId || placedOrder.id,
+          dbId: serverDbId || placedOrder.dbId,
+          subtotal: rpcResult?.subtotal != null ? Number(rpcResult.subtotal) : placedOrder.subtotal,
+          deliveryFee:
+            rpcResult?.delivery_fee != null ? Number(rpcResult.delivery_fee) : placedOrder.deliveryFee,
+          totalAmount:
+            rpcResult?.total_amount != null ? Number(rpcResult.total_amount) : placedOrder.totalAmount,
+          paymentMethod:
+            (rpcResult?.payment_method as CustomerOrder['paymentMethod']) || paymentMethod,
+          paymentStatus: serverPaymentStatus,
+          deliverySlot: rpcResult?.delivery_slot ? String(rpcResult.delivery_slot) : deliverySlot,
+        }
+      );
     }
 
     return store.checkoutCustomerOrder(params.shippingAddress, params.customerPhone, {
-      paymentMethod: params.paymentMethod,
-      deliverySlot: params.deliverySlot,
+      paymentMethod,
+      deliverySlot,
       idempotencyKey,
     });
   },

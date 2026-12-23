@@ -366,7 +366,7 @@ export async function fetchCustomerOrdersFromDB(customerId?: string): Promise<Cu
     orderDate: String(row.order_date || new Date().toISOString()),
     estimatedDelivery: String(row.estimated_delivery || new Date().toISOString()),
     paymentMethod: (row.payment_method as CustomerOrder['paymentMethod']) || 'upi',
-    paymentStatus: (row.payment_status as CustomerOrder['paymentStatus']) || 'Paid',
+    paymentStatus: (row.payment_status as CustomerOrder['paymentStatus']) || 'Pending',
     deliverySlot: row.delivery_slot ? String(row.delivery_slot) : undefined,
     trackingNotes: row.tracking_notes ? String(row.tracking_notes) : undefined,
   }));

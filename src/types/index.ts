@@ -358,8 +358,8 @@ export interface CustomerOrder {
   status: 'Order Placed' | 'Confirmed' | 'Packed' | 'Dispatched' | 'Out for Delivery' | 'Delivered' | 'Cancelled';
   orderDate: string;
   estimatedDelivery: string;
-  paymentMethod?: 'upi' | 'cod' | 'card';
-  paymentStatus?: 'Paid' | 'Pending';
+  paymentMethod?: 'upi' | 'cod' | 'card' | 'netbanking';
+  paymentStatus?: 'Paid' | 'Pending' | 'Refunded';
   deliverySlot?: string;
   assignedWarehouseId?: string;
   assignedFarmerName?: string;

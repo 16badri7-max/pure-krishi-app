@@ -9,7 +9,7 @@
 -- ---------------------------------------------------------------------------
 -- 1. EXTENSIONS
 -- ---------------------------------------------------------------------------
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- Built-in gen_random_uuid() is used (no uuid-ossp extension required).
 
 -- ---------------------------------------------------------------------------
 -- 2. ENUMS  (idempotent — safe to re-run)
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 -- 4. BUYERS & CONTACTS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS buyers (
-  id                        UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   business_name             TEXT NOT NULL,
   buyer_type                TEXT NOT NULL,
   contact_person            TEXT NOT NULL,
@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS buyers (
 );
 
 CREATE TABLE IF NOT EXISTS buyer_contacts (
-  id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_id     UUID NOT NULL REFERENCES buyers(id) ON DELETE CASCADE,
   contact_name TEXT NOT NULL,
   designation  TEXT,
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS buyer_contacts (
 -- 5. BUYER REQUIREMENTS & ITEMS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS buyer_requirements (
-  id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_id                UUID NOT NULL REFERENCES buyers(id) ON DELETE CASCADE,
   delivery_location       TEXT NOT NULL,
   additional_instructions TEXT,
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS buyer_requirements (
 );
 
 CREATE TABLE IF NOT EXISTS buyer_requirement_items (
-  id                        UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   requirement_id            UUID NOT NULL REFERENCES buyer_requirements(id) ON DELETE CASCADE,
   product_name              TEXT NOT NULL,
   category                  TEXT NOT NULL,
@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS buyer_requirement_items (
 -- 6. QUOTATIONS & SUPPLY AGREEMENTS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS quotations (
-  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_id             UUID NOT NULL REFERENCES buyers(id) ON DELETE CASCADE,
   requirement_id       UUID REFERENCES buyer_requirements(id) ON DELETE SET NULL,
   quotation_number     TEXT UNIQUE NOT NULL,
@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS quotations (
 );
 
 CREATE TABLE IF NOT EXISTS supply_agreements (
-  id                        UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_id                  UUID NOT NULL REFERENCES buyers(id) ON DELETE CASCADE,
   products_summary          TEXT NOT NULL,
   agreed_quantity_monthly   NUMERIC(12,2) NOT NULL,
@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS supply_agreements (
 -- 7. FARMERS & FARMS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS farmers (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   profile_id        UUID REFERENCES profiles(id) ON DELETE SET NULL,
   name              TEXT NOT NULL,
   phone             TEXT NOT NULL,
@@ -180,7 +180,7 @@ CREATE TABLE IF NOT EXISTS farmers (
 );
 
 CREATE TABLE IF NOT EXISTS farms (
-  id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id               UUID NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
   farm_name               TEXT NOT NULL,
   village                 TEXT NOT NULL,
@@ -203,7 +203,7 @@ CREATE TABLE IF NOT EXISTS farms (
 );
 
 CREATE TABLE IF NOT EXISTS farm_documents (
-  id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farm_id       UUID NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   document_type TEXT NOT NULL,
   file_url      TEXT NOT NULL,
@@ -215,7 +215,7 @@ CREATE TABLE IF NOT EXISTS farm_documents (
 -- 8. CROPS & DEMAND-DRIVEN CROP PLANNING
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS crops (
-  id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farm_id               UUID NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   farmer_id             UUID NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
   crop_name             TEXT NOT NULL,
@@ -235,7 +235,7 @@ CREATE TABLE IF NOT EXISTS crops (
 );
 
 CREATE TABLE IF NOT EXISTS crop_plans (
-  id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   plan_title            TEXT NOT NULL,
   buyer_id              UUID REFERENCES buyers(id) ON DELETE SET NULL,
   season                TEXT NOT NULL,
@@ -246,7 +246,7 @@ CREATE TABLE IF NOT EXISTS crop_plans (
 );
 
 CREATE TABLE IF NOT EXISTS farmer_allocations (
-  id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   requirement_item_id     UUID REFERENCES buyer_requirement_items(id) ON DELETE CASCADE,
   crop_record_id          UUID REFERENCES crops(id) ON DELETE CASCADE,
   farmer_id               UUID NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
@@ -262,7 +262,7 @@ CREATE TABLE IF NOT EXISTS farmer_allocations (
 -- 9. HARVEST BATCHES & QUALITY VERIFICATION
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS harvest_batches (
-  id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id             UUID NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
   farm_id               UUID NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   crop_name             TEXT NOT NULL,
@@ -279,7 +279,7 @@ CREATE TABLE IF NOT EXISTS harvest_batches (
 );
 
 CREATE TABLE IF NOT EXISTS quality_inspections (
-  id                       UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   harvest_batch_id         UUID NOT NULL REFERENCES harvest_batches(id) ON DELETE CASCADE,
   inspector_id             UUID REFERENCES profiles(id),
   inspected_at             TIMESTAMPTZ DEFAULT NOW(),
@@ -299,7 +299,7 @@ CREATE TABLE IF NOT EXISTS quality_inspections (
 -- 10. PRODUCTS & PRODUCT BATCHES
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS products (
-  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name                 TEXT NOT NULL,
   category             TEXT NOT NULL,
   price                NUMERIC(10,2) NOT NULL,
@@ -313,7 +313,7 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 CREATE TABLE IF NOT EXISTS product_batches (
-  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id       UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   harvest_batch_id UUID REFERENCES harvest_batches(id) ON DELETE SET NULL,
   farmer_id        UUID REFERENCES farmers(id) ON DELETE SET NULL,
@@ -328,7 +328,7 @@ CREATE TABLE IF NOT EXISTS product_batches (
 -- 11. WAREHOUSES & INVENTORY
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS warehouses (
-  id                     UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name                   TEXT NOT NULL,
   location               TEXT NOT NULL,
   city                   TEXT NOT NULL,
@@ -342,7 +342,7 @@ CREATE TABLE IF NOT EXISTS warehouses (
 );
 
 CREATE TABLE IF NOT EXISTS warehouse_inventory (
-  id                     UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   warehouse_id           UUID NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
   product_name           TEXT NOT NULL,
   category               TEXT NOT NULL,
@@ -357,7 +357,7 @@ CREATE TABLE IF NOT EXISTS warehouse_inventory (
 );
 
 CREATE TABLE IF NOT EXISTS inventory_movements (
-  id                 UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   warehouse_id       UUID NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
   movement_type      TEXT NOT NULL
     CHECK (movement_type IN ('Inbound Harvest','Order Reservation','Dispatch Outbound','Adjustment / Loss')),
@@ -372,7 +372,7 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
 -- 12. B2B PURCHASE ORDERS & DELIVERIES
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS purchase_orders (
-  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_id             UUID NOT NULL REFERENCES buyers(id) ON DELETE CASCADE,
   order_date           DATE NOT NULL DEFAULT CURRENT_DATE,
   delivery_date        DATE NOT NULL,
@@ -389,7 +389,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
 );
 
 CREATE TABLE IF NOT EXISTS purchase_order_items (
-  id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id     UUID NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
   product_name TEXT NOT NULL,
   quantity_kg  NUMERIC(10,2) NOT NULL,
@@ -399,7 +399,7 @@ CREATE TABLE IF NOT EXISTS purchase_order_items (
 );
 
 CREATE TABLE IF NOT EXISTS deliveries (
-  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id         UUID NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
   driver_name      TEXT NOT NULL,
   vehicle_number   TEXT NOT NULL,
@@ -412,7 +412,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 
 CREATE TABLE IF NOT EXISTS delivery_assignments (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   delivery_id UUID NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
   assigned_to UUID NOT NULL REFERENCES profiles(id),
   assigned_at TIMESTAMPTZ DEFAULT NOW()
@@ -422,7 +422,7 @@ CREATE TABLE IF NOT EXISTS delivery_assignments (
 -- 13. B2C CUSTOMER ORDERS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS customer_orders (
-  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_id      UUID REFERENCES profiles(id),
   customer_name    TEXT NOT NULL,
   customer_phone   TEXT NOT NULL,
@@ -437,7 +437,7 @@ CREATE TABLE IF NOT EXISTS customer_orders (
 );
 
 CREATE TABLE IF NOT EXISTS customer_order_items (
-  id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id     UUID NOT NULL REFERENCES customer_orders(id) ON DELETE CASCADE,
   product_id   UUID REFERENCES products(id),
   product_name TEXT NOT NULL,
@@ -450,7 +450,7 @@ CREATE TABLE IF NOT EXISTS customer_order_items (
 -- 14. PAYMENTS & EXPENSES (FINANCE)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS payments (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   entity_type     TEXT NOT NULL
     CHECK (entity_type IN ('Buyer Inbound','Farmer Disbursement','Customer Checkout')),
   entity_id       TEXT NOT NULL,
@@ -463,7 +463,7 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 
 CREATE TABLE IF NOT EXISTS expenses (
-  id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   category     TEXT NOT NULL
     CHECK (category IN ('Warehousing & Cold Storage','Logistics & Transport','Quality Testing Lab','Farm Extension Support','Packaging Material','Administrative')),
   amount       NUMERIC(14,2) NOT NULL,
@@ -478,14 +478,14 @@ CREATE TABLE IF NOT EXISTS expenses (
 -- 15. AI CONVERSATIONS & EXPERT ESCALATIONS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS ai_conversations (
-  id         UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id  UUID REFERENCES farmers(id) ON DELETE CASCADE,
   title      TEXT NOT NULL DEFAULT 'Agronomy Consultation',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS ai_messages (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   conversation_id   UUID REFERENCES ai_conversations(id) ON DELETE CASCADE,
   sender            TEXT NOT NULL CHECK (sender IN ('farmer','ai','expert')),
   content           TEXT NOT NULL,
@@ -497,7 +497,7 @@ CREATE TABLE IF NOT EXISTS ai_messages (
 );
 
 CREATE TABLE IF NOT EXISTS expert_reviews (
-  id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id           UUID REFERENCES farmers(id) ON DELETE CASCADE,
   farmer_name         TEXT NOT NULL,
   farmer_phone        TEXT NOT NULL,
@@ -517,7 +517,7 @@ CREATE TABLE IF NOT EXISTS expert_reviews (
 -- 16. NOTIFICATIONS & AUDIT LOGS
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS notifications (
-  id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   recipient_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
   title        TEXT NOT NULL,
   message      TEXT NOT NULL,
@@ -527,7 +527,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
-  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     UUID REFERENCES profiles(id) ON DELETE SET NULL,
   action      TEXT NOT NULL,
   entity_type TEXT NOT NULL,

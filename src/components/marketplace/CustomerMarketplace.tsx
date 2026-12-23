@@ -125,6 +125,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
   const [upiId, setUpiId] = useState('');
   const [cardSubMode, setCardSubMode] = useState<'card' | 'netbanking'>('card');
   const [deliverySlot, setDeliverySlot] = useState('Tomorrow Morning (07:00 AM - 10:00 AM)');
+  const effectivePaymentMethod = paymentMethod === 'card' ? cardSubMode : paymentMethod;
 
   const activeCategoryNames = state.categories.filter(c => c.isActive).map(c => c.name);
   const categories = ['all', ...(activeCategoryNames.length > 0 ? activeCategoryNames : ['Vegetables', 'Fruits', 'Grains', 'Pulses', 'Dry fruits', 'Spices'])];
@@ -167,7 +168,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
       const order = await centralApi.placeCustomerOrder({
         shippingAddress,
         customerPhone,
-        paymentMethod,
+        paymentMethod: effectivePaymentMethod,
         deliverySlot,
       });
       setOrderSuccess(order);
@@ -643,7 +644,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                       </div>
                     ))}
                     <div className="flex justify-between font-bold text-sm text-[#104D35] pt-1 border-t border-gray-200">
-                      <span>Total ({(trackingOrder.paymentMethod || 'upi').toUpperCase()} • {trackingOrder.paymentStatus || 'Paid'}):</span>
+                      <span>Total ({(trackingOrder.paymentMethod || 'upi').toUpperCase()} • {trackingOrder.paymentStatus || 'Pending'}):</span>
                       <span>₹{trackingOrder.totalAmount}</span>
                     </div>
                   </div>
@@ -670,7 +671,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                       <span className="font-mono font-bold text-[#176B45]">{ord.id}</span>
                       <p className="text-gray-500 text-[11px]">
                         {new Date(ord.orderDate).toLocaleDateString()} • {ord.items.length} Items •{' '}
-                        <span className="uppercase font-semibold">{ord.paymentMethod || 'upi'}</span> ({ord.paymentStatus || 'Paid'})
+                        <span className="uppercase font-semibold">{ord.paymentMethod || 'upi'}</span> ({ord.paymentStatus || 'Pending'})
                       </p>
                     </div>
                     <div className="text-right">
@@ -1210,7 +1211,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                     className="w-full rounded-lg border border-gray-200 px-3 py-1.5 text-xs"
                   />
                   <p className="text-[10px] text-emerald-800">
-                    Recorded as <strong>UPI ({upiApp}) • Paid</strong> in order confirmation & Admin ledger (no real money is debited in demo checkout).
+                    Recorded as <strong>UPI ({upiApp}) • Pending Verification</strong> (demo checkout — no real money is debited or marked paid without verification).
                   </p>
                 </div>
               )}
@@ -1248,7 +1249,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                     </button>
                   </div>
                   <p className="text-[10px] text-emerald-800">
-                    Do not enter real card details. Confirmation records <strong>{cardSubMode === 'card' ? 'CARD' : 'NETBANKING'} • Paid</strong> for order testing and syncs with Admin.
+                    Do not enter real card details. Confirmation records <strong>{cardSubMode === 'card' ? 'CARD' : 'NETBANKING'} • Pending Verification</strong> for demo/testing and syncs with Admin.
                   </p>
                 </div>
               )}
@@ -1256,7 +1257,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
 
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 sticky bottom-0 bg-white">
               <div className="text-[11px] text-gray-600">
-                Mode: <strong className="uppercase text-[#104D35]">{paymentMethod}</strong>
+                Mode: <strong className="uppercase text-[#104D35]">{effectivePaymentMethod}</strong>
               </div>
               <div className="flex space-x-2">
                 <button
@@ -1273,7 +1274,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                 >
                   {isCheckingOut
                     ? 'Confirming Order...'
-                    : `Confirm Order (${paymentMethod.toUpperCase()} • ₹${cartSubtotal + effectiveDeliveryFee})`}
+                    : `Confirm Order (${effectivePaymentMethod.toUpperCase()} • ₹${cartSubtotal + effectiveDeliveryFee})`}
                 </button>
               </div>
             </div>
@@ -1302,13 +1303,13 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                 <span>
                   Payment Mode:{' '}
                   <strong className="uppercase text-[#104D35]">
-                    {orderSuccess.paymentMethod || paymentMethod}
+                    {orderSuccess.paymentMethod || effectivePaymentMethod}
                   </strong>
                 </span>
                 <span>
                   Status:{' '}
                   <strong className="text-[#176B45]">
-                    {orderSuccess.paymentStatus || (paymentMethod === 'cod' ? 'Pending' : 'Paid')}
+                    {orderSuccess.paymentStatus || 'Pending'}
                   </strong>
                 </span>
                 <span>

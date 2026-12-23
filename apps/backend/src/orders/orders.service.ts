@@ -32,15 +32,43 @@ export class OrdersService {
       throw new BadRequestException('Order items are required');
     }
 
+    const allowedMethods = ['upi', 'cod', 'card', 'netbanking'];
+    const paymentMethod = String(order.paymentMethod || 'upi').trim().toLowerCase();
+    if (!allowedMethods.includes(paymentMethod)) {
+      throw new BadRequestException(
+        `Unsupported payment method "${paymentMethod}". Allowed: ${allowedMethods.join(', ')}`,
+      );
+    }
+
+    const customerPhone = String(order.customerPhone || '').trim();
+    const shippingAddress = String(order.shippingAddress || '').trim();
+    if (!customerPhone) {
+      throw new BadRequestException('Contact phone number is required');
+    }
+    if (!shippingAddress) {
+      throw new BadRequestException('Delivery address is required');
+    }
+
+    const deliverySlot =
+      String(order.deliverySlot || '').trim() || 'Tomorrow Morning (07:00 AM - 10:00 AM)';
+
+    const normalizedItems = order.items.map((it: any) => {
+      const qty = Number(it?.quantity);
+      if (!it?.productId || !Number.isInteger(qty) || qty <= 0) {
+        throw new BadRequestException('Each order item must include a valid productId and positive integer quantity');
+      }
+      return { product_id: it.productId, quantity: qty };
+    });
+
     const client = this.supabaseService.getClientForUser(user.sbToken);
     if (client) {
       const { data, error } = await client.rpc('place_customer_order', {
         p_customer_name: order.customerName || user.email,
-        p_customer_phone: order.customerPhone || '',
-        p_shipping_address: order.shippingAddress || '',
-        p_payment_method: order.paymentMethod || 'upi',
-        p_delivery_slot: order.deliverySlot || 'Tomorrow Morning',
-        p_items: order.items.map((it: any) => ({ product_id: it.productId, quantity: it.quantity })),
+        p_customer_phone: customerPhone,
+        p_shipping_address: shippingAddress,
+        p_payment_method: paymentMethod,
+        p_delivery_slot: deliverySlot,
+        p_items: normalizedItems,
         p_idempotency_key: order.idempotencyKey || null,
         p_customer_id: user.userId,
       });
@@ -52,6 +80,11 @@ export class OrdersService {
       ...order,
       id: `ORD-${Date.now()}`,
       customerId: user.userId,
+      customerPhone,
+      shippingAddress,
+      paymentMethod,
+      paymentStatus: 'Pending',
+      deliverySlot,
       status: 'Order Placed',
       createdAt: new Date().toISOString(),
     };

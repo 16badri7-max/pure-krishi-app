@@ -270,4 +270,72 @@ describe('Pure Krishi Admin Server-Side RBAC & Service', () => {
     expect(result.feedback_type).toBe('refund_request');
     expect(insertedTables).toEqual(['customer_orders', 'customer_feedback', 'notifications']);
   });
+
+  it('validates checkout payloads and invokes place_customer_order with pending payment security', async () => {
+    const rpcMock = jest.fn().mockResolvedValue({
+      data: {
+        id: 'order-uuid-1',
+        order_number: 'ORD-CUST-261223-ABCDEF',
+        payment_method: 'netbanking',
+        payment_status: 'Pending',
+        delivery_slot: 'Tomorrow Evening (04:00 PM - 08:00 PM)',
+        total_amount: 540,
+      },
+      error: null,
+    });
+    const ordersService = new OrdersService({
+      getClientForUser: jest.fn().mockReturnValue({ rpc: rpcMock }),
+    } as any);
+    const user = { userId: 'cust-1', email: 'asha@example.com', sbToken: 'tok' };
+
+    await expect(ordersService.create({ items: [] }, user)).rejects.toThrow('Order items are required');
+    await expect(
+      ordersService.create(
+        {
+          customerPhone: '+91 98200 44556',
+          shippingAddress: 'Mumbai 400050',
+          paymentMethod: 'crypto',
+          items: [{ productId: '11111111-1111-4111-8111-111111111111', quantity: 1 }],
+        },
+        user,
+      ),
+    ).rejects.toThrow('Unsupported payment method');
+
+    await expect(
+      ordersService.create(
+        {
+          customerPhone: '   ',
+          shippingAddress: 'Mumbai 400050',
+          paymentMethod: 'upi',
+          items: [{ productId: '11111111-1111-4111-8111-111111111111', quantity: 1 }],
+        },
+        user,
+      ),
+    ).rejects.toThrow('Contact phone number is required');
+
+    const created = await ordersService.create(
+      {
+        customerName: 'Asha Rao',
+        customerPhone: '+91 98200 44556',
+        shippingAddress: 'Flat 402, Bandra West, Mumbai 400050',
+        paymentMethod: 'netbanking',
+        deliverySlot: 'Tomorrow Evening (04:00 PM - 08:00 PM)',
+        idempotencyKey: 'idem-key-123',
+        items: [{ productId: '11111111-1111-4111-8111-111111111111', quantity: 2 }],
+      },
+      user,
+    );
+
+    expect(rpcMock).toHaveBeenCalledWith('place_customer_order', {
+      p_customer_name: 'Asha Rao',
+      p_customer_phone: '+91 98200 44556',
+      p_shipping_address: 'Flat 402, Bandra West, Mumbai 400050',
+      p_payment_method: 'netbanking',
+      p_delivery_slot: 'Tomorrow Evening (04:00 PM - 08:00 PM)',
+      p_items: [{ product_id: '11111111-1111-4111-8111-111111111111', quantity: 2 }],
+      p_idempotency_key: 'idem-key-123',
+      p_customer_id: 'cust-1',
+    });
+    expect(created.payment_status).toBe('Pending');
+  });
 });

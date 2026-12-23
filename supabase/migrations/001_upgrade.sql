@@ -8,7 +8,7 @@
 -- 1. PRODUCT CATEGORIES TABLE
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS product_categories (
-  id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name          TEXT UNIQUE NOT NULL,
   slug          TEXT UNIQUE NOT NULL,
   description   TEXT,
@@ -60,7 +60,7 @@ UPDATE products SET selling_price = price WHERE selling_price IS NULL;
 -- 3. FARMER PRODUCT SUBMISSIONS  (Workflow 1: Farmer → Admin → Catalogue)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS farmer_product_submissions (
-  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id        UUID REFERENCES farmers(id) ON DELETE CASCADE,
   farm_id          UUID REFERENCES farms(id) ON DELETE SET NULL,
   submitted_by     UUID REFERENCES profiles(id) ON DELETE SET NULL,
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS farmer_product_submissions (
 -- 4. STOCK SUBMISSIONS  (Workflow 3: Farmer stock harvest → Admin approval)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS stock_submissions (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id         UUID REFERENCES farmers(id) ON DELETE CASCADE,
   submitted_by      UUID REFERENCES profiles(id) ON DELETE SET NULL,
   farmer_name       TEXT NOT NULL,
@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS stock_submissions (
 -- ---------------------------------------------------------------------------
 ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS order_number       TEXT UNIQUE;
 ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS payment_method     TEXT DEFAULT 'upi';
-ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS payment_status     TEXT DEFAULT 'Paid';
+ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS payment_status     TEXT DEFAULT 'Pending';
 ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS delivery_slot      TEXT;
 ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS warehouse_id       UUID REFERENCES warehouses(id) ON DELETE SET NULL;
 ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS delivery_partner_id UUID REFERENCES profiles(id) ON DELETE SET NULL;
@@ -145,7 +145,7 @@ ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS new_values JSONB;
 -- 6. EMPLOYEES TABLE
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS employees (
-  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   profile_id           UUID REFERENCES profiles(id) ON DELETE SET NULL,
   full_name            TEXT NOT NULL,
   email                TEXT UNIQUE NOT NULL,
@@ -947,7 +947,7 @@ BEGIN
   IF v_subtotal >= 999 THEN v_delivery_fee := 0; END IF;
   v_total := v_subtotal + v_delivery_fee;
   v_order_number := 'ORD-CUST-' || to_char(NOW(), 'YYMMDD') || '-'
-                    || substr(replace(uuid_generate_v4()::TEXT, '-', ''), 1, 5);
+                    || substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 5);
 
   INSERT INTO customer_orders (
     customer_id, customer_name, customer_phone, shipping_address,
@@ -957,7 +957,7 @@ BEGIN
     v_user_id, p_customer_name, p_customer_phone, p_shipping_address,
     v_subtotal, v_delivery_fee, v_total, 'Order Placed', v_order_number,
     p_payment_method,
-    CASE WHEN p_payment_method = 'cod' THEN 'Pending' ELSE 'Paid' END,
+    'Pending',
     p_delivery_slot, NOW() + INTERVAL '24 hours', p_idempotency_key
   )
   RETURNING id INTO v_order_id;
@@ -986,7 +986,7 @@ BEGIN
   VALUES (
     'Customer Checkout', v_order_id::TEXT, v_total,
     UPPER(p_payment_method),
-    CASE WHEN p_payment_method = 'cod' THEN 'Pending' ELSE 'Success' END,
+    'Pending',
     'TXN-' || v_order_number
   );
 
