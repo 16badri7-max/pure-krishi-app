@@ -15,11 +15,6 @@ import {
   HelpCircle, 
   Package, 
   Building2,
-  Utensils,
-  Hotel,
-  ChefHat,
-  Store,
-  Users,
   User,
   PhoneCall,
   FileText,
@@ -37,10 +32,14 @@ import { useStore } from '../../services/useStore';
 import { centralApi, type CustomerFeedbackItem } from '../../lib/centralApi';
 import { isUuid } from '../../lib/database';
 import { centralBackendUrl, isSupabaseConfigured } from '../../lib/supabase';
+import { useAuth } from '../../lib/auth';
 import { ProductListing, CustomerOrder } from '../../types';
 import { Badge } from '../common/Badge';
 import { Modal } from '../common/Modal';
 import { ProfileEditorModal } from '../common/ProfileEditorModal';
+import { FarmerMascot3D } from './FarmerMascot3D';
+import { BulkBuyerDashboard } from './BulkBuyerDashboard';
+import { GrowingPlantLoader, OrderSuccessCelebration } from './MarketplaceEffects';
 
 export type CustomerNav = 
   | 'shop'
@@ -52,21 +51,22 @@ export type CustomerNav =
   | 'profile'
   | 'support';
 
-// Bulk buyer types
-const bulkBuyerTypes = [
-  { id: 'hotel', label: 'Hotels & Resorts', icon: Hotel, desc: 'Minimum 50 kg per order', color: 'bg-blue-50 border-blue-200 text-blue-800' },
-  { id: 'restaurant', label: 'Restaurants & Cafes', icon: Utensils, desc: 'Minimum 20 kg per order', color: 'bg-orange-50 border-orange-200 text-orange-800' },
-  { id: 'catering', label: 'Catering Services', icon: ChefHat, desc: 'Minimum 100 kg per order', color: 'bg-purple-50 border-purple-200 text-purple-800' },
-  { id: 'retail', label: 'Retail / Kirana Stores', icon: Store, desc: 'Minimum 25 kg per order', color: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-  { id: 'institution', label: 'Schools & Institutions', icon: Building2, desc: 'Minimum 75 kg per order', color: 'bg-rose-50 border-rose-200 text-rose-800' },
-  { id: 'corporate', label: 'Corporate Canteens', icon: Users, desc: 'Minimum 30 kg per order', color: 'bg-amber-50 border-amber-200 text-amber-800' },
-];
+const CATEGORY_ICONS: Record<string, string> = {
+  all: '🌿',
+  Vegetables: '🥦',
+  Fruits: '🥭',
+  Grains: '🌾',
+  Pulses: '🫘',
+  'Dry fruits': '🥜',
+  Spices: '🌶️',
+};
 
 interface CustomerMarketplaceProps {
   onRequireAuth?: () => void;
 }
 
 export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequireAuth }) => {
+  const { user: authUser } = useAuth();
   const { state, store } = useStore();
   const [activeNav, setActiveNav] = useState<CustomerNav>('shop');
   const [searchTerm, setSearchTerm] = useState('');
@@ -105,12 +105,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
 
   // Customer type: individual or bulk
   const [customerType, setCustomerType] = useState<'individual' | 'bulk'>('individual');
-  const [selectedBulkType, setSelectedBulkType] = useState<string | null>(null);
-  const [bulkQty, setBulkQty] = useState<Record<string, number>>({});
-  const [bulkQuoteSubmitted, setBulkQuoteSubmitted] = useState(false);
-  const [bulkContactName, setBulkContactName] = useState('');
-  const [bulkContactPhone, setBulkContactPhone] = useState('');
-  const [bulkBusinessName, setBulkBusinessName] = useState('');
+  const activeCustomerName = authUser?.name || state.currentUser.name;
 
   // Wishlist state
   const [wishlistIds, setWishlistIds] = useState<string[]>(['prd-01', 'prd-04']);
@@ -265,31 +260,41 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
         {activeNav === 'shop' && (
           <div className="space-y-5">
 
-            {/* ── Customer Type Toggle ── */}
-            <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
-              <button
-                onClick={() => setCustomerType('individual')}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                  customerType === 'individual'
-                    ? 'bg-[#176B45] text-white shadow-sm'
-                    : 'text-[#17231C] hover:bg-[#F0F7F0]'
-                }`}
-              >
-                <User className="w-4 h-4" />
-                Individual / Retail
-              </button>
-              <button
-                onClick={() => setCustomerType('bulk')}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                  customerType === 'bulk'
-                    ? 'bg-[#176B45] text-white shadow-sm'
-                    : 'text-[#17231C] hover:bg-[#F0F7F0]'
-                }`}
-              >
-                <Building2 className="w-4 h-4" />
-                Bulk Buyer
-                <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
-              </button>
+            {/* ── Personalized 3D Farmer Welcome ── */}
+            <FarmerMascot3D
+              customerName={activeCustomerName}
+              businessName={state.bulkProfile?.businessName}
+              buyerMode={customerType}
+              onStartShopping={() => document.getElementById('product-grid')?.scrollIntoView({ behavior: 'smooth' })}
+            />
+
+            {/* ── Buyer Mode Switch ── */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
+                <button
+                  onClick={() => setCustomerType('individual')}
+                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                    customerType === 'individual'
+                      ? 'bg-[#176B45] text-white shadow-sm'
+                      : 'text-[#17231C] hover:bg-[#F0F7F0]'
+                  }`}
+                >
+                  <User className="w-4 h-4" />
+                  Individual / Retail
+                </button>
+                <button
+                  onClick={() => setCustomerType('bulk')}
+                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                    customerType === 'bulk'
+                      ? 'bg-[#176B45] text-white shadow-sm'
+                      : 'text-[#17231C] hover:bg-[#F0F7F0]'
+                  }`}
+                >
+                  <Building2 className="w-4 h-4" />
+                  Bulk Buyer / B2B
+                  <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
+                </button>
+              </div>
             </div>
 
             {/* ══ INDIVIDUAL VIEW ══ */}
@@ -315,9 +320,12 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                   <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     {categories.map((cat) => (
                       <button key={cat} onClick={() => setSelectedCategory(cat)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all capitalize ${
-                          selectedCategory === cat ? 'bg-[#176B45] text-white shadow-xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                        }`}>{cat}</button>
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all capitalize ${
+                          selectedCategory === cat ? 'bg-[#176B45] text-white shadow-xs' : 'bg-[#FAF8F0] border border-[#176B45]/15 text-[#17231C] hover:bg-[#F0F7F0]'
+                        }`}>
+                        <span>{CATEGORY_ICONS[cat] || '🌱'}</span>
+                        <span>{cat}</span>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -428,160 +436,10 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
 
             {/* ══ BULK BUYER VIEW ══ */}
             {customerType === 'bulk' && (
-              <div className="space-y-5">
-                <div className="bg-gradient-to-r from-[#104D35] via-[#176B45] to-[#104D35] rounded-3xl p-6 sm:p-7 text-white shadow-xl">
-                  <div className="max-w-2xl space-y-2">
-                    <div className="inline-flex items-center space-x-2 bg-white/15 px-3 py-1 rounded-full text-xs font-semibold">
-                      <Building2 className="w-4 h-4 text-amber-300" />
-                      <span>Bulk B2B Procurement — Farm-Direct, Best Rates, Weekly Supply</span>
-                    </div>
-                    <h1 className="text-xl sm:text-2xl font-extrabold font-display leading-tight">
-                      Wholesale Organic Produce for Your Business.
-                    </h1>
-                    <p className="text-xs text-emerald-100 leading-relaxed">
-                      Hotels, restaurants, caterers & institutions get verified bulk supply at contract pricing. Zero middlemen. Fresh every week.
-                    </p>
-                  </div>
-                </div>
-
-                {!selectedBulkType ? (
-                  <div className="space-y-3">
-                    <div>
-                      <h2 className="text-sm font-bold text-[#17231C]">Select Your Business Type</h2>
-                      <p className="text-xs text-gray-500 mt-0.5">We'll customise pricing & minimum order quantities for you.</p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {bulkBuyerTypes.map((type) => {
-                        const Icon = type.icon;
-                        return (
-                          <button key={type.id} onClick={() => setSelectedBulkType(type.id)}
-                            className={`flex flex-col items-start gap-2 p-5 rounded-2xl border-2 text-left transition-all hover:shadow-md hover:scale-[1.02] ${type.color}`}>
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-white/60 flex items-center justify-center">
-                                <Icon className="w-5 h-5" />
-                              </div>
-                              <span className="font-bold text-sm">{type.label}</span>
-                            </div>
-                            <p className="text-[11px] opacity-80 font-medium">{type.desc}</p>
-                            <span className="text-[10px] font-bold bg-white/50 px-2 py-0.5 rounded-full">Click to place bulk order →</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-5">
-                    <button onClick={() => { setSelectedBulkType(null); setBulkQuoteSubmitted(false); }}
-                      className="text-xs font-semibold text-[#176B45] hover:underline flex items-center gap-1">
-                      ← Back to Business Type Selection
-                    </button>
-
-                    {bulkQuoteSubmitted ? (
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-8 text-center space-y-4">
-                        <div className="w-16 h-16 rounded-full bg-emerald-100 text-[#176B45] flex items-center justify-center mx-auto">
-                          <CheckCircle2 className="w-10 h-10" />
-                        </div>
-                        <div>
-                          <h3 className="text-base font-bold text-[#17231C]">Bulk Quote Request Received!</h3>
-                          <p className="text-xs text-gray-600 mt-1">Our B2B team will call <strong>{bulkContactPhone}</strong> within 2 business hours with custom pricing and a supply agreement.</p>
-                        </div>
-                        <div className="bg-white rounded-xl p-4 text-xs text-left space-y-1 border border-emerald-100">
-                          <p><strong>Business:</strong> {bulkBusinessName}</p>
-                          <p><strong>Contact:</strong> {bulkContactName} — {bulkContactPhone}</p>
-                          <p><strong>Type:</strong> {bulkBuyerTypes.find(b => b.id === selectedBulkType)?.label}</p>
-                        </div>
-                        <button onClick={() => { setBulkQuoteSubmitted(false); setSelectedBulkType(null); setBulkQty({}); setBulkBusinessName(''); setBulkContactName(''); setBulkContactPhone(''); }}
-                          className="px-5 py-2 bg-[#176B45] text-white font-bold text-xs rounded-xl">
-                          Place Another Quote
-                        </button>
-                      </div>
-                    ) : (
-                      <form onSubmit={(e) => { e.preventDefault(); setBulkQuoteSubmitted(true); }} className="space-y-5">
-                        <div className="bg-white rounded-2xl border border-[#176B45]/15 p-5 space-y-4">
-                          <h3 className="font-bold text-sm text-[#17231C] flex items-center gap-2">
-                            <FileText className="w-4 h-4 text-[#176B45]" /> Business Details
-                          </h3>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-xs font-semibold text-[#17231C] mb-1">Business / Restaurant Name *</label>
-                              <input required value={bulkBusinessName} onChange={e => setBulkBusinessName(e.target.value)}
-                                placeholder="e.g. The Grand Hotel Mumbai"
-                                className="w-full text-xs rounded-xl border border-gray-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#176B45]" />
-                            </div>
-                            <div>
-                              <label className="block text-xs font-semibold text-[#17231C] mb-1">Contact Person Name *</label>
-                              <input required value={bulkContactName} onChange={e => setBulkContactName(e.target.value)}
-                                placeholder="Purchase Manager / Chef Name"
-                                className="w-full text-xs rounded-xl border border-gray-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#176B45]" />
-                            </div>
-                            <div>
-                              <label className="block text-xs font-semibold text-[#17231C] mb-1">Phone / WhatsApp *</label>
-                              <input required type="tel" value={bulkContactPhone} onChange={e => setBulkContactPhone(e.target.value)}
-                                placeholder="+91 98XXX XXXXX"
-                                className="w-full text-xs rounded-xl border border-gray-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#176B45]" />
-                            </div>
-                            <div>
-                              <label className="block text-xs font-semibold text-[#17231C] mb-1">Supply Frequency</label>
-                              <select className="w-full text-xs rounded-xl border border-gray-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-[#176B45]">
-                                <option>Daily</option>
-                                <option>Every 2 Days</option>
-                                <option>Weekly</option>
-                                <option>Bi-weekly</option>
-                                <option>Monthly Contract</option>
-                              </select>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-white rounded-2xl border border-[#176B45]/15 p-5 space-y-4">
-                          <h3 className="font-bold text-sm text-[#17231C] flex items-center gap-2">
-                            <ShoppingBag className="w-4 h-4 text-[#176B45]" /> Select Products & Quantity (kg)
-                          </h3>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {state.products.map(prod => (
-                              <div key={prod.id} className="flex items-center justify-between p-3 rounded-xl border border-gray-100 bg-[#FAF8F0]">
-                                <div className="flex items-center gap-2">
-                                  <img src={prod.imageUrl} alt={prod.name} className="w-10 h-10 rounded-lg object-cover" />
-                                  <div>
-                                    <p className="text-xs font-bold text-[#17231C]">{prod.name}</p>
-                                    <p className="text-[10px] text-emerald-700 font-semibold">₹{prod.price}/{prod.unit} · Bulk rate negotiable</p>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <button type="button"
-                                    onClick={() => setBulkQty(q => ({ ...q, [prod.id]: Math.max(0, (q[prod.id] || 0) - 10) }))}
-                                    className="w-6 h-6 rounded-lg bg-gray-200 text-gray-700 font-bold flex items-center justify-center hover:bg-gray-300">
-                                    <Minus className="w-3 h-3" />
-                                  </button>
-                                  <span className="w-12 text-center text-xs font-bold text-[#176B45]">{bulkQty[prod.id] || 0} kg</span>
-                                  <button type="button"
-                                    onClick={() => setBulkQty(q => ({ ...q, [prod.id]: (q[prod.id] || 0) + 10 }))}
-                                    className="w-6 h-6 rounded-lg bg-[#176B45] text-white font-bold flex items-center justify-center hover:bg-[#104D35]">
-                                    <Plus className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                          <p className="text-[10px] text-gray-500">* Quantities increase in steps of 10 kg. Final pricing confirmed by our B2B team.</p>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#FAF8F0] border border-[#176B45]/15 rounded-2xl p-4">
-                          <div className="text-xs text-[#17231C]">
-                            <p className="font-bold">Total Requested: {Object.values(bulkQty).reduce((a, b) => a + b, 0)} kg</p>
-                            <p className="text-gray-500 mt-0.5">Our team will confirm bulk pricing within 2 hours via call/WhatsApp</p>
-                          </div>
-                          <button type="submit"
-                            className="px-6 py-2.5 bg-[#176B45] hover:bg-[#104D35] text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 transition-all">
-                            <PhoneCall className="w-4 h-4" />
-                            Request Bulk Quote
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                )}
-              </div>
+              <BulkBuyerDashboard
+                approvedProducts={approvedProducts}
+                categories={categories}
+              />
             )}
 
           </div>
@@ -951,7 +809,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
       </main>
 
       {/* Floating Cart Button */}
-      {cartItemCount > 0 && (
+      {cartItemCount > 0 && customerType === 'individual' && (
         <div className="fixed bottom-6 right-6 z-40">
           <button
             onClick={() => setIsCheckoutOpen(true)}
@@ -1049,7 +907,10 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
           title="Direct Farm-to-Consumer Checkout"
           subtitle="Harvested fresh from verified farms, dispatched in climate-controlled crates."
         >
-          <form onSubmit={handleCheckout} className="space-y-4">
+          {isCheckingOut ? (
+            <GrowingPlantLoader label="Planting your order with verified organic farmers..." />
+          ) : (
+            <form onSubmit={handleCheckout} className="space-y-4">
             <div className="space-y-2 max-h-48 overflow-y-auto bg-[#FAF8F0] p-3 rounded-xl border border-[#176B45]/10">
               {state.cart.map((item) => (
                 <div key={item.product.id} className="flex justify-between items-center text-xs">
@@ -1279,6 +1140,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
               </div>
             </div>
           </form>
+          )}
         </Modal>
       )}
 
@@ -1290,16 +1152,11 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
           title="Order Successfully Placed!"
           subtitle={`Order ID: ${orderSuccess.id}`}
         >
-          <div className="space-y-4 text-center p-4">
-            <div className="w-16 h-16 rounded-full bg-emerald-100 text-[#176B45] flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-10 h-10" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-[#17231C]">Thank you for supporting verified organic farmers!</h3>
-              <p className="text-xs text-gray-600 mt-1">
-                Your fresh produce is being picked and packed at the Bhiwandi Regional Agro-Hub for delivery by {deliverySlot}.
-              </p>
-              <div className="mt-3 p-3 rounded-xl bg-[#FAF8F0] border border-[#176B45]/15 text-xs flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <OrderSuccessCelebration
+            title="Thank you for supporting verified organic farmers!"
+            subtitle={`Your fresh produce is being picked and packed at the Bhiwandi Regional Agro-Hub for delivery by ${deliverySlot}.`}
+            details={
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
                 <span>
                   Payment Mode:{' '}
                   <strong className="uppercase text-[#104D35]">
@@ -1316,19 +1173,15 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                   Total: <strong>₹{orderSuccess.totalAmount}</strong>
                 </span>
               </div>
-            </div>
-            <div className="flex justify-center space-x-2 pt-2">
-              <button
-                onClick={() => {
-                  setOrderSuccess(null);
-                  setActiveNav('track_order');
-                }}
-                className="px-5 py-2.5 bg-[#176B45] text-white font-bold text-xs rounded-xl shadow-md"
-              >
-                Track Live Delivery Journey
-              </button>
-            </div>
-          </div>
+            }
+            primaryLabel="Track Live Delivery Journey"
+            onPrimary={() => {
+              setOrderSuccess(null);
+              setActiveNav('track_order');
+            }}
+            secondaryLabel="Continue Shopping"
+            onSecondary={() => setOrderSuccess(null)}
+          />
         </Modal>
       )}
 

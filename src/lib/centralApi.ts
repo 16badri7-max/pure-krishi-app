@@ -31,6 +31,9 @@ import {
 } from './database';
 import { store } from '../services/store';
 import type {
+  BulkBusinessProfile,
+  BulkCustomerOrder,
+  BulkQuoteRequest,
   CropRecord,
   CustomerOrder,
   DeliveryRecord,
@@ -267,6 +270,65 @@ export const centralApi = {
       deliverySlot,
       idempotencyKey,
     });
+  },
+
+  async placeBulkOrder(params: {
+    businessName: string;
+    businessType: BulkBusinessProfile['businessType'];
+    contactPerson: string;
+    phone: string;
+    deliveryAddress: string;
+    requiredDeliveryDate: string;
+    deliveryType: 'one_time' | 'recurring';
+    recurringFrequency?: BulkCustomerOrder['recurringFrequency'];
+    orderNotes?: string;
+  }): Promise<BulkCustomerOrder> {
+    const state = store.getState();
+    const idempotencyKey = `bulk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    if (centralBackendUrl && getBackendToken()) {
+      await callBackend('/orders/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...params,
+          idempotencyKey,
+          items: state.bulkCart.map(i => ({ productId: i.product.id, quantity: i.quantity })),
+        }),
+      });
+    } else if (isSupabaseConfigured) {
+      try {
+        await placeCustomerOrderViaRPC({
+          customerName: `${params.businessName} (${params.contactPerson})`,
+          customerPhone: params.phone,
+          shippingAddress: params.deliveryAddress,
+          paymentMethod: 'invoice',
+          deliverySlot: `${params.deliveryType === 'recurring' ? `Recurring (${params.recurringFrequency || 'weekly'})` : 'One-Time'} • ${params.requiredDeliveryDate}`,
+          items: state.bulkCart.map(i => ({ product_id: i.product.id, quantity: i.quantity })),
+          idempotencyKey,
+        });
+      } catch (err) {
+        const hasUuid = state.bulkCart.every(i => /^[0-9a-f-]{36}$/i.test(i.product.id));
+        if (hasUuid) throw err;
+      }
+    }
+
+    return store.placeBulkOrder(params);
+  },
+
+  async submitBulkQuote(
+    params: Omit<BulkQuoteRequest, 'id' | 'customerId' | 'status' | 'createdAt'>
+  ): Promise<BulkQuoteRequest> {
+    if (centralBackendUrl && getBackendToken()) {
+      try {
+        await callBackend('/orders/bulk-quote', {
+          method: 'POST',
+          body: JSON.stringify(params),
+        });
+      } catch {
+        // fall through to local persistent store
+      }
+    }
+    return store.submitBulkQuote(params);
   },
 
   async syncCustomerOrders(): Promise<CustomerOrder[]> {

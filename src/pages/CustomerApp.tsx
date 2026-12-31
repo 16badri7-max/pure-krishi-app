@@ -52,10 +52,34 @@ export const CustomerApp: React.FC = () => {
 
   // Ensure Customer app operates strictly in customer scope when unauthenticated or browsing
   useEffect(() => {
-    if (!isAuthenticated && state.currentUser.role !== 'customer') {
+    if (isAuthenticated && user) {
+      if (state.currentUser.id !== user.id || state.currentUser.name !== user.name) {
+        store.setCurrentUser(user);
+      }
+      return;
+    }
+
+    if (state.currentUser.role !== 'customer') {
       store.switchRole('customer');
     }
-  }, [isAuthenticated, state.currentUser.role, store]);
+
+    try {
+      const raw = localStorage.getItem('pk_onboarding');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { name?: string; phone?: string };
+        if (parsed.name && parsed.name.trim() && state.currentUser.name !== parsed.name.trim()) {
+          store.setCurrentUser({
+            ...state.currentUser,
+            role: 'customer',
+            name: parsed.name.trim(),
+            phone: parsed.phone ? `+91 ${parsed.phone}` : state.currentUser.phone,
+          });
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [isAuthenticated, user, state.currentUser, store]);
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();

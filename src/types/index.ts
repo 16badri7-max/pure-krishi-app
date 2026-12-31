@@ -582,3 +582,85 @@ export interface DeliveryRecord {
   estimatedArrival: string;
   updatedAt: string;
 }
+
+export type BulkBusinessTypeId =
+  | 'hostel'
+  | 'pg'
+  | 'restaurant'
+  | 'hotel'
+  | 'cafe'
+  | 'catering'
+  | 'mess'
+  | 'retail_store'
+  | 'other';
+
+export interface BulkBusinessProfile {
+  businessName: string;
+  businessType: BulkBusinessTypeId;
+  contactPerson: string;
+  phone: string;
+  deliveryAddress: string;
+  gstNumber?: string;
+}
+
+export interface BulkCartItem {
+  product: ProductListing;
+  quantity: number;
+}
+
+export type BulkDeliveryFrequency = 'one_time' | 'daily' | 'every_2_days' | 'weekly' | 'bi_weekly' | 'monthly';
+
+export interface BulkCustomerOrder {
+  id: string;
+  customerId: string;
+  businessName: string;
+  businessType: BulkBusinessTypeId;
+  contactPerson: string;
+  phone: string;
+  deliveryAddress: string;
+  requiredDeliveryDate: string;
+  deliveryType: 'one_time' | 'recurring';
+  recurringFrequency?: Exclude<BulkDeliveryFrequency, 'one_time'>;
+  recurringActive?: boolean;
+  orderNotes?: string;
+  items: Array<{
+    product: ProductListing;
+    quantity: number;
+    appliedUnitPrice: number;
+  }>;
+  subtotal: number;
+  totalAmount: number;
+  status: 'Order Placed' | 'Confirmed' | 'Packed' | 'Dispatched' | 'Delivered' | 'Cancelled';
+  createdAt: string;
+}
+
+export interface BulkQuoteRequest {
+  id: string;
+  customerId: string;
+  businessName: string;
+  businessType: BulkBusinessTypeId;
+  contactPerson: string;
+  phone: string;
+  deliveryAddress: string;
+  supplyFrequency: string;
+  notes?: string;
+  items: Array<{
+    productId: string;
+    productName: string;
+    quantity: number;
+    unit: string;
+    referencePrice: number;
+  }>;
+  status: 'Submitted' | 'Under Review' | 'Quoted' | 'Approved';
+  createdAt: string;
+}
+
+export interface SavedPurchaseList {
+  id: string;
+  name: string;
+  items: Array<{
+    productId: string;
+    quantity: number;
+  }>;
+  createdAt: string;
+}

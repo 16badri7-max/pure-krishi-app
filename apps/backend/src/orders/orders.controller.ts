@@ -34,6 +34,16 @@ export class OrdersController {
     return this.ordersService.requestOrderCancellation(id, body, req.user);
   }
 
+  @Post('bulk')
+  createBulkOrder(@Body() body: any, @Req() req: any) {
+    return this.ordersService.createBulkOrder(body, req.user);
+  }
+
+  @Post('bulk-quote')
+  createBulkQuote(@Body() body: any, @Req() req: any) {
+    return this.ordersService.createBulkQuote(body, req.user);
+  }
+
   @Roles('super_admin', 'operations_admin', 'warehouse_staff', 'delivery_partner')
   @Put(':id/status')
   updateStatus(@Param('id') id: string, @Body('status') status: string, @Req() req: any) {

@@ -92,6 +92,64 @@ export class OrdersService {
     return newOrder;
   }
 
+  async createBulkOrder(order: any, user: { userId: string; email: string; sbToken?: string }) {
+    if (!order?.items || !Array.isArray(order.items) || order.items.length === 0) {
+      throw new BadRequestException('Bulk order items are required');
+    }
+    if (!order?.businessName || !order?.deliveryAddress || !order?.requiredDeliveryDate) {
+      throw new BadRequestException('Business name, delivery address, and required delivery date are required');
+    }
+
+    const client = this.supabaseService.getClientForUser(user.sbToken);
+    if (client) {
+      const slotNote = `${order.deliveryType === 'recurring' ? `Recurring (${order.recurringFrequency || 'weekly'})` : 'One-Time'} • ${order.requiredDeliveryDate}${order.orderNotes ? ` • ${order.orderNotes}` : ''}`;
+      const { data, error } = await client.rpc('place_customer_order', {
+        p_customer_name: `${order.businessName} (${order.contactPerson || user.email})`,
+        p_customer_phone: order.phone || '',
+        p_shipping_address: order.deliveryAddress,
+        p_payment_method: 'invoice',
+        p_delivery_slot: slotNote,
+        p_items: order.items.map((it: any) => ({ product_id: it.productId, quantity: it.quantity })),
+        p_idempotency_key: order.idempotencyKey || null,
+        p_customer_id: user.userId,
+      });
+      if (error) throw new BadRequestException(error.message);
+      return data;
+    }
+
+    const newBulkOrder = {
+      ...order,
+      id: `BULK-${Date.now()}`,
+      customerId: user.userId,
+      status: 'Order Placed',
+      createdAt: new Date().toISOString(),
+    };
+    this.orders.unshift(newBulkOrder);
+    return newBulkOrder;
+  }
+
+  async createBulkQuote(quote: any, user: { userId: string; email: string; sbToken?: string }) {
+    if (!quote?.businessName || !quote?.items || !Array.isArray(quote.items) || quote.items.length === 0) {
+      throw new BadRequestException('Business name and quote items are required');
+    }
+    const client = this.supabaseService.getClientForUser(user.sbToken);
+    if (client) {
+      await client.from('notifications').insert({
+        recipient_role: 'super_admin',
+        title: `New Bulk Quote Request (${quote.businessName})`,
+        message: `${quote.contactPerson || user.email} requested a quote for ${quote.items.length} item(s).`,
+        type: 'quotation',
+      });
+    }
+    return {
+      id: `QT-B2B-${Date.now()}`,
+      customerId: user.userId,
+      ...quote,
+      status: 'Submitted',
+      createdAt: new Date().toISOString(),
+    };
+  }
+
   async updateStatus(id: string, status: string, adminUserId: string, sbToken?: string) {
     const client = this.supabaseService.getClientForUser(sbToken);
     if (client) {

@@ -34,3 +34,5 @@ apps/web/.next
 admin-app/dist
 customer-app/dist
 farmer-app/dist
+
+.vercel

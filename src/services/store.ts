@@ -31,7 +31,12 @@ import {
   AuditLogEntry,
   PlatformSettings,
   CustomerAccountSummary,
-  DeliveryRecord
+  DeliveryRecord,
+  BulkBusinessProfile,
+  BulkCartItem,
+  BulkCustomerOrder,
+  BulkQuoteRequest,
+  SavedPurchaseList
 } from '../types';
 
 import { 
@@ -94,6 +99,11 @@ export interface AppState {
   customerAccounts: CustomerAccountSummary[];
   deliveries: DeliveryRecord[];
   processedIdempotencyKeys: string[];
+  bulkCart: BulkCartItem[];
+  bulkOrders: BulkCustomerOrder[];
+  bulkQuotes: BulkQuoteRequest[];
+  savedPurchaseLists: SavedPurchaseList[];
+  bulkProfile: BulkBusinessProfile | null;
 }
 
 const INITIAL_INVENTORY_MOVEMENTS: InventoryMovementRecord[] = [
@@ -321,6 +331,11 @@ class StoreManager {
           customerAccounts: parsed.customerAccounts || INITIAL_CUSTOMER_ACCOUNTS,
           deliveries: parsed.deliveries || INITIAL_DELIVERIES,
           processedIdempotencyKeys: parsed.processedIdempotencyKeys || [],
+          bulkCart: parsed.bulkCart || [],
+          bulkOrders: parsed.bulkOrders || [],
+          bulkQuotes: parsed.bulkQuotes || [],
+          savedPurchaseLists: parsed.savedPurchaseLists || [],
+          bulkProfile: parsed.bulkProfile || null,
         };
       }
     } catch (e) {
@@ -369,6 +384,11 @@ class StoreManager {
       customerAccounts: INITIAL_CUSTOMER_ACCOUNTS,
       deliveries: INITIAL_DELIVERIES,
       processedIdempotencyKeys: [],
+      bulkCart: [],
+      bulkOrders: [],
+      bulkQuotes: [],
+      savedPurchaseLists: [],
+      bulkProfile: null,
     };
   }
 
@@ -948,6 +968,213 @@ class StoreManager {
 
     this.persist();
     return newOrder;
+  }
+
+  // --- Bulk Buyer (B2B) Marketplace & Order Flow ---
+  public getBulkTierPrice(product: ProductListing, quantity: number): number {
+    const basePrice = product.sellingPrice ?? product.price;
+    if (quantity >= 100) return Math.round(basePrice * 0.85);
+    if (quantity >= 50) return Math.round(basePrice * 0.9);
+    if (quantity >= 20) return Math.round(basePrice * 0.95);
+    return basePrice;
+  }
+
+  public updateBulkProfile(profile: BulkBusinessProfile) {
+    this.state.bulkProfile = profile;
+    this.persist();
+  }
+
+  public addToBulkCart(product: ProductListing, quantity: number) {
+    if (product.isActive === false || product.isPublished === false || (product.approvalStatus && product.approvalStatus !== 'approved')) {
+      throw new Error(`Product "${product.name}" is not available for bulk purchase.`);
+    }
+    const liveProduct = this.state.products.find(p => p.id === product.id) || product;
+    const existing = this.state.bulkCart.find(item => item.product.id === product.id);
+    const nextQty = (existing?.quantity || 0) + quantity;
+    if (nextQty > liveProduct.availableQuantity) {
+      throw new Error(`Only ${liveProduct.availableQuantity} units available for ${liveProduct.name}.`);
+    }
+    if (existing) {
+      existing.quantity = nextQty;
+      existing.product = liveProduct;
+    } else {
+      this.state.bulkCart.push({ product: liveProduct, quantity });
+    }
+    this.persist();
+  }
+
+  public updateBulkCartQuantity(productId: string, quantity: number) {
+    if (quantity <= 0) {
+      this.state.bulkCart = this.state.bulkCart.filter(item => item.product.id !== productId);
+    } else {
+      const item = this.state.bulkCart.find(i => i.product.id === productId);
+      const liveProduct = this.state.products.find(p => p.id === productId);
+      if (item) {
+        if (liveProduct && quantity > liveProduct.availableQuantity) {
+          throw new Error(`Only ${liveProduct.availableQuantity} units available for ${liveProduct.name}.`);
+        }
+        item.quantity = quantity;
+      }
+    }
+    this.persist();
+  }
+
+  public clearBulkCart() {
+    this.state.bulkCart = [];
+    this.persist();
+  }
+
+  public placeBulkOrder(params: {
+    businessName: string;
+    businessType: BulkBusinessProfile['businessType'];
+    contactPerson: string;
+    phone: string;
+    deliveryAddress: string;
+    requiredDeliveryDate: string;
+    deliveryType: 'one_time' | 'recurring';
+    recurringFrequency?: BulkCustomerOrder['recurringFrequency'];
+    orderNotes?: string;
+  }): BulkCustomerOrder {
+    if (this.state.bulkCart.length === 0) {
+      throw new Error('Your bulk cart is empty.');
+    }
+
+    const validatedItems = this.state.bulkCart.map(item => {
+      const liveProduct = this.state.products.find(p => p.id === item.product.id);
+      if (!liveProduct || liveProduct.isActive === false || liveProduct.isPublished === false || (liveProduct.approvalStatus && liveProduct.approvalStatus !== 'approved')) {
+        throw new Error(`Product "${item.product.name}" is no longer available.`);
+      }
+      if (liveProduct.availableQuantity < item.quantity) {
+        throw new Error(`Insufficient stock for "${liveProduct.name}". Available: ${liveProduct.availableQuantity}`);
+      }
+      return {
+        product: liveProduct,
+        quantity: item.quantity,
+        appliedUnitPrice: this.getBulkTierPrice(liveProduct, item.quantity),
+      };
+    });
+
+    const subtotal = validatedItems.reduce((sum, item) => sum + item.appliedUnitPrice * item.quantity, 0);
+    const newOrder: BulkCustomerOrder = {
+      id: `BULK-${Date.now().toString().slice(-5)}`,
+      customerId: this.state.currentUser.id,
+      businessName: params.businessName.trim(),
+      businessType: params.businessType,
+      contactPerson: params.contactPerson.trim(),
+      phone: params.phone.trim(),
+      deliveryAddress: params.deliveryAddress.trim(),
+      requiredDeliveryDate: params.requiredDeliveryDate,
+      deliveryType: params.deliveryType,
+      recurringFrequency: params.deliveryType === 'recurring' ? (params.recurringFrequency || 'weekly') : undefined,
+      recurringActive: params.deliveryType === 'recurring',
+      orderNotes: params.orderNotes?.trim() || undefined,
+      items: validatedItems,
+      subtotal,
+      totalAmount: subtotal,
+      status: 'Order Placed',
+      createdAt: new Date().toISOString(),
+    };
+
+    for (const item of validatedItems) {
+      this.state.products = this.state.products.map(p =>
+        p.id === item.product.id
+          ? { ...p, availableQuantity: Math.max(0, p.availableQuantity - item.quantity), updatedAt: new Date().toISOString() }
+          : p
+      );
+    }
+
+    this.state.bulkOrders.unshift(newOrder);
+    this.state.bulkCart = [];
+    this.state.bulkProfile = {
+      businessName: newOrder.businessName,
+      businessType: newOrder.businessType,
+      contactPerson: newOrder.contactPerson,
+      phone: newOrder.phone,
+      deliveryAddress: newOrder.deliveryAddress,
+      gstNumber: this.state.bulkProfile?.gstNumber,
+    };
+
+    this.state.deliveries.unshift({
+      id: `DEL-B2B-${Date.now().toString().slice(-4)}`,
+      orderId: newOrder.id,
+      orderType: 'B2B',
+      customerOrBuyerName: newOrder.businessName,
+      destination: newOrder.deliveryAddress,
+      driverName: 'Pending Assignment',
+      vehicleNumber: 'TBA',
+      currentLocation: 'Bhiwandi Regional Agro-Hub',
+      status: 'Assigned',
+      estimatedArrival: newOrder.requiredDeliveryDate,
+      updatedAt: new Date().toISOString(),
+    });
+
+    this.state.financials.totalBuyerSales += subtotal;
+    this.state.financials.grossRevenue += subtotal;
+
+    this.recordAuditLog({
+      action: 'BULK_ORDER_PLACED',
+      entityType: 'bulk_orders',
+      entityId: newOrder.id,
+      summary: `${newOrder.businessName} placed bulk order ${newOrder.id} worth ₹${subtotal}`,
+      newValues: { totalAmount: subtotal, deliveryType: newOrder.deliveryType, itemCount: validatedItems.length },
+    });
+
+    this.addNotification({
+      recipientRole: 'super_admin',
+      title: `New Bulk B2B Order ${newOrder.id}`,
+      message: `${newOrder.businessName} placed a ₹${subtotal.toLocaleString()} bulk order (${validatedItems.length} items).`,
+      type: 'order',
+      link: 'orders',
+    });
+
+    this.persist();
+    return newOrder;
+  }
+
+  public toggleBulkOrderRecurring(orderId: string) {
+    this.state.bulkOrders = this.state.bulkOrders.map(o =>
+      o.id === orderId && o.deliveryType === 'recurring'
+        ? { ...o, recurringActive: !o.recurringActive }
+        : o
+    );
+    this.persist();
+  }
+
+  public submitBulkQuote(params: Omit<BulkQuoteRequest, 'id' | 'customerId' | 'status' | 'createdAt'>): BulkQuoteRequest {
+    const newQuote: BulkQuoteRequest = {
+      ...params,
+      id: `QT-B2B-${Date.now().toString().slice(-5)}`,
+      customerId: this.state.currentUser.id,
+      status: 'Submitted',
+      createdAt: new Date().toISOString(),
+    };
+    this.state.bulkQuotes.unshift(newQuote);
+    this.addNotification({
+      recipientRole: 'super_admin',
+      title: `New Bulk Quote Request ${newQuote.id}`,
+      message: `${newQuote.businessName} requested a quote for ${newQuote.items.length} item(s).`,
+      type: 'quotation',
+      link: 'requirements',
+    });
+    this.persist();
+    return newQuote;
+  }
+
+  public savePurchaseList(name: string, items: Array<{ productId: string; quantity: number }>): SavedPurchaseList {
+    const newList: SavedPurchaseList = {
+      id: `LIST-${Date.now().toString().slice(-5)}`,
+      name: name.trim(),
+      items,
+      createdAt: new Date().toISOString(),
+    };
+    this.state.savedPurchaseLists.unshift(newList);
+    this.persist();
+    return newList;
+  }
+
+  public deletePurchaseList(listId: string) {
+    this.state.savedPurchaseLists = this.state.savedPurchaseLists.filter(l => l.id !== listId);
+    this.persist();
   }
 
   // --- AI Chat & Agronomy Assistant ---
