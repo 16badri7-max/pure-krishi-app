@@ -240,7 +240,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
       
       {/* Customer Navigation Sidebar */}
       <aside className="w-full md:w-64 shrink-0 space-y-4 h-fit md:sticky md:top-20">
-        <div className="bg-white rounded-3xl p-4 border border-[#176B45]/15 shadow-sm space-y-4">
+        <div className="bg-[#FBFDF8]/95 backdrop-blur-xs rounded-3xl p-4 border border-[#176B45]/15 shadow-[0_10px_28px_-10px_rgba(23,107,69,0.16)] space-y-4">
           {/* User Profile Greeting */}
           <div className="flex items-center gap-3 pb-3 border-b border-gray-100">
             <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#176B45] to-[#104D35] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
@@ -299,7 +299,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
         </div>
 
         {/* Why Choose Pure Krishi Card */}
-        <div className="bg-white rounded-3xl p-4 border border-[#176B45]/15 shadow-sm space-y-2.5">
+        <div className="bg-[#FBFDF8]/95 backdrop-blur-xs rounded-3xl p-4 border border-[#176B45]/15 shadow-[0_10px_28px_-10px_rgba(23,107,69,0.14)] space-y-2.5">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#104D35]">
             <Leaf className="w-4 h-4 text-[#176B45]" />
             <span>Why Choose Pure Krishi?</span>
@@ -605,7 +605,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                 </div>
 
                 {/* Bottom 4-Column Trust Bar */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-white rounded-3xl p-4 border border-[#176B45]/12 shadow-xs">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-gradient-to-r from-[#F2F9EA] via-[#FBFDF7] to-[#EDF6E6] rounded-3xl p-4 border border-[#176B45]/15 shadow-sm">
                   <div className="flex items-center gap-3 p-2">
                     <div className="w-10 h-10 rounded-2xl bg-[#F0F7F0] text-[#176B45] flex items-center justify-center shrink-0">
                       <Sprout className="w-5 h-5" />

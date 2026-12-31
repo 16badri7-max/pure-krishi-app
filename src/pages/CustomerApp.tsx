@@ -162,9 +162,56 @@ export const CustomerApp: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F0] text-[#17231C] flex flex-col">
+    <div
+      className="min-h-screen text-[#17231C] flex flex-col relative overflow-x-hidden"
+      style={{
+        background:
+          'radial-gradient(circle at 10% 12%, rgba(167, 219, 146, 0.35) 0%, transparent 38%), radial-gradient(circle at 92% 14%, rgba(167, 219, 146, 0.32) 0%, transparent 36%), radial-gradient(circle at 50% 100%, rgba(187, 228, 165, 0.38) 0%, transparent 50%), linear-gradient(180deg, #F3F8EA 0%, #FAF8EE 48%, #ECF5E4 100%)',
+      }}
+    >
+      {/* Decorative Botanical Corner Leaves (Top & Bottom) */}
+      <svg
+        viewBox="0 0 220 160"
+        className="pointer-events-none fixed top-14 left-0 w-44 sm:w-56 opacity-75 z-0"
+        aria-hidden="true"
+      >
+        <path d="M-10,10 C40,15 75,45 90,85 C45,82 10,55 -10,10 Z" fill="#2E7D32" opacity="0.55" />
+        <path d="M-10,60 C35,55 68,80 78,118 C38,115 8,95 -10,60 Z" fill="#43A047" opacity="0.45" />
+        <path d="M20,-5 C55,20 70,55 60,92 C32,70 15,35 20,-5 Z" fill="#66BB6A" opacity="0.45" />
+      </svg>
+      <svg
+        viewBox="0 0 220 160"
+        className="pointer-events-none fixed top-14 right-0 w-44 sm:w-56 opacity-75 z-0 scale-x-[-1]"
+        aria-hidden="true"
+      >
+        <path d="M-10,10 C40,15 75,45 90,85 C45,82 10,55 -10,10 Z" fill="#2E7D32" opacity="0.55" />
+        <path d="M-10,60 C35,55 68,80 78,118 C38,115 8,95 -10,60 Z" fill="#43A047" opacity="0.45" />
+        <path d="M20,-5 C55,20 70,55 60,92 C32,70 15,35 20,-5 Z" fill="#66BB6A" opacity="0.45" />
+      </svg>
+      <svg
+        viewBox="0 0 260 120"
+        className="pointer-events-none fixed bottom-0 left-0 w-52 sm:w-64 opacity-70 z-0"
+        aria-hidden="true"
+      >
+        <path d="M-10,125 C20,65 75,55 115,125 Z" fill="#66BB6A" opacity="0.55" />
+        <path d="M40,125 C75,78 125,82 155,125 Z" fill="#43A047" opacity="0.45" />
+        <path d="M-5,95 C30,80 65,92 85,125 Z" fill="#2E7D32" opacity="0.4" />
+      </svg>
+      <svg
+        viewBox="0 0 260 120"
+        className="pointer-events-none fixed bottom-0 right-0 w-52 sm:w-64 opacity-75 z-0"
+        aria-hidden="true"
+      >
+        {/* Subtle wooden fence silhouette */}
+        <rect x="135" y="55" width="16" height="65" rx="3" fill="#A1622B" opacity="0.55" />
+        <rect x="170" y="48" width="16" height="72" rx="3" fill="#8D5220" opacity="0.6" />
+        <rect x="205" y="52" width="16" height="68" rx="3" fill="#A1622B" opacity="0.55" />
+        <rect x="122" y="74" width="130" height="11" rx="2" fill="#B47442" opacity="0.5" />
+        <path d="M180,125 C205,72 240,68 270,125 Z" fill="#43A047" opacity="0.5" />
+      </svg>
+
       {/* Dedicated Customer Header */}
-      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#104D35] via-[#176B45] to-[#104D35] text-white shadow-lg">
+      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#114B2C] via-[#196A3E] to-[#125231] text-white shadow-lg border-b border-emerald-300/20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -221,7 +268,7 @@ export const CustomerApp: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         {!isSupabaseConfigured && !centralBackendUrl && (
           <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
