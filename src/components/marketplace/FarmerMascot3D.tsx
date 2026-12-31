@@ -125,7 +125,7 @@ export const FarmerMascot3D: React.FC<FarmerMascot3DProps> = ({
         <img
           src="/images/farmer-support.jpg"
           alt="Support Local Farmers"
-          className="w-full h-44 object-cover object-top"
+          className="w-full h-32 object-cover object-top"
         />
         <div className="absolute bottom-2 right-2 flex items-center gap-1">
           <button

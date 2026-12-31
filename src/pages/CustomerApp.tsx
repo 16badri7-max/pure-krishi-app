@@ -163,7 +163,7 @@ export const CustomerApp: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen text-[#17231C] flex flex-col relative overflow-x-hidden"
+      className="min-h-screen md:h-screen md:overflow-hidden text-[#17231C] flex flex-col relative overflow-x-hidden"
       style={{
         backgroundImage:
           'linear-gradient(180deg, rgba(10, 42, 25, 0.46) 0%, rgba(16, 58, 35, 0.34) 50%, rgba(9, 38, 22, 0.48) 100%), url(/images/agri-land-bg.jpg)',
@@ -271,7 +271,7 @@ export const CustomerApp: React.FC = () => {
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+      <main className="relative z-10 flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 md:overflow-hidden space-y-4">
         {!isSupabaseConfigured && !centralBackendUrl && (
           <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>

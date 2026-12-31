@@ -236,14 +236,14 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
   ];
 
   return (
-    <div className="flex flex-col md:flex-row gap-6 w-full">
+    <div className="flex flex-col md:flex-row gap-5 w-full md:h-full min-h-0">
       
-      {/* Customer Navigation Sidebar */}
-      <aside className="w-full md:w-64 shrink-0 space-y-4 h-fit">
-        <div className="bg-[#FBFDF8]/95 backdrop-blur-xs rounded-3xl p-4 border border-[#176B45]/15 shadow-[0_10px_28px_-10px_rgba(23,107,69,0.16)] space-y-4">
+      {/* Customer Navigation Sidebar (Fixed in place on desktop) */}
+      <aside className="w-full md:w-64 shrink-0 space-y-3 md:h-full md:overflow-y-auto pr-0.5">
+        <div className="bg-[#FBFDF8]/95 backdrop-blur-xs rounded-3xl p-3.5 border border-[#176B45]/15 shadow-[0_10px_28px_-10px_rgba(23,107,69,0.16)] space-y-3">
           {/* User Profile Greeting */}
-          <div className="flex items-center gap-3 pb-3 border-b border-gray-100">
-            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#176B45] to-[#104D35] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
+          <div className="flex items-center gap-3 pb-2.5 border-b border-gray-100">
+            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#176B45] to-[#104D35] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
               {activeCustomerName.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
@@ -259,7 +259,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
           </div>
 
           {/* Navigation Items */}
-          <nav className="space-y-1">
+          <nav className="space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeNav === item.id;
@@ -267,7 +267,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                 <button
                   key={item.id}
                   onClick={() => setActiveNav(item.id as CustomerNav)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-bold transition-all ${
                     isActive
                       ? 'bg-gradient-to-r from-[#176B45] to-[#238858] text-white shadow-sm'
                       : 'text-[#17231C] hover:bg-[#F0F7F0] hover:text-[#176B45]'
@@ -299,12 +299,12 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
         </div>
 
         {/* Why Choose Pure Krishi Card */}
-        <div className="bg-[#FBFDF8]/95 backdrop-blur-xs rounded-3xl p-4 border border-[#176B45]/15 shadow-[0_10px_28px_-10px_rgba(23,107,69,0.14)] space-y-2.5">
+        <div className="bg-[#FBFDF8]/95 backdrop-blur-xs rounded-3xl p-3.5 border border-[#176B45]/15 shadow-[0_10px_28px_-10px_rgba(23,107,69,0.14)] space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#104D35]">
             <Leaf className="w-4 h-4 text-[#176B45]" />
             <span>Why Choose Pure Krishi?</span>
           </div>
-          <ul className="space-y-2 text-xs text-[#17231C]">
+          <ul className="space-y-1.5 text-[11px] text-[#17231C]">
             {[
               '100% Organic Products',
               'Direct from Farmers',
@@ -312,7 +312,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
               'Eco-Friendly',
             ].map((point) => (
               <li key={point} className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-[#176B45] shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#176B45] shrink-0" />
                 <span className="font-medium">{point}</span>
               </li>
             ))}
@@ -320,8 +320,8 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 min-w-0 space-y-6">
+      {/* Main Content Area (Scrolls independently while sidebar stays fixed) */}
+      <main className="flex-1 min-w-0 md:h-full md:overflow-y-auto pr-1 space-y-6 pb-6">
         
         {/* Navigation 1: Shop */}
         {activeNav === 'shop' && (
