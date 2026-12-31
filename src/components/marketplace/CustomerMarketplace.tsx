@@ -1,4 +1,4 @@
-import React, { useEffect, useState, lazy, Suspense } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   ShoppingBag, 
   Search, 
@@ -23,11 +23,12 @@ import {
   CreditCard,
   Banknote,
   Landmark,
+  LayoutGrid,
+  List,
+  Leaf,
+  Sprout,
+  Headphones,
 } from 'lucide-react';
-
-// Lazy-load 3D sections (heavy — won't block initial render)
-const Hero3DSection = lazy(() => import('./Hero3DSection'));
-const MidSection3D = lazy(() => import('./MidSection3D'));
 import { useStore } from '../../services/useStore';
 import { centralApi, type CustomerFeedbackItem } from '../../lib/centralApi';
 import { isUuid } from '../../lib/database';
@@ -107,8 +108,11 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
   const [customerType, setCustomerType] = useState<'individual' | 'bulk'>('individual');
   const activeCustomerName = authUser?.name || state.currentUser.name;
 
-  // Wishlist state
+  // Wishlist & Marketplace View State
   const [wishlistIds, setWishlistIds] = useState<string[]>(['prd-01', 'prd-04']);
+  const [sortBy, setSortBy] = useState<'popular' | 'price_asc' | 'price_desc'>('popular');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [qtyDraft, setQtyDraft] = useState<Record<string, number>>({});
 
   // Checkout Form
   const [shippingAddress, setShippingAddress] = useState(
@@ -130,16 +134,24 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
     p => p.isActive !== false && p.isPublished !== false && (p.approvalStatus ?? 'approved') === 'approved'
   );
 
-  const filteredProducts = approvedProducts.filter((p) => {
-    const matchesSearch = 
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.farmerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.farmerLocation.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCat = selectedCategory === 'all' || p.category === selectedCategory;
-    // Individual customers: hide B2B locked. Bulk buyers: show all
-    const matchesLock = customerType === 'bulk' || !p.isLockedForCustomers;
-    return matchesSearch && matchesCat && matchesLock;
-  });
+  const filteredProducts = approvedProducts
+    .filter((p) => {
+      const matchesSearch = 
+        p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.farmerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.farmerLocation.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesCat = selectedCategory === 'all' || p.category === selectedCategory;
+      // Individual customers: hide B2B locked. Bulk buyers: show all
+      const matchesLock = customerType === 'bulk' || !p.isLockedForCustomers;
+      return matchesSearch && matchesCat && matchesLock;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'price_asc') return a.price - b.price;
+      if (sortBy === 'price_desc') return b.price - a.price;
+      return 0;
+    });
+
+  const getDraftQty = (prodId: string) => Math.max(1, qtyDraft[prodId] ?? 1);
 
   const cartItemCount = state.cart.reduce((s, i) => s + i.quantity, 0);
   const cartSubtotal = state.cart.reduce((s, i) => s + i.product.price * i.quantity, 0);
@@ -213,44 +225,85 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
     <div className="flex flex-col md:flex-row gap-6 w-full">
       
       {/* Customer Navigation Sidebar */}
-      <aside className="w-full md:w-60 bg-white rounded-2xl p-4 border border-[#176B45]/15 shadow-sm space-y-4 shrink-0 h-fit md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:overflow-y-auto overscroll-contain">
-        <div>
-          <span className="font-extrabold text-xs text-[#104D35] uppercase tracking-wider font-display">
-            Customer Portal
-          </span>
-          <h2 className="font-bold text-sm text-[#17231C]">Hello, {state.currentUser.name}</h2>
-          <p className="text-[11px] text-[#66736A] mt-0.5">Bandra West, Mumbai</p>
+      <aside className="w-full md:w-64 shrink-0 space-y-4 h-fit md:sticky md:top-20">
+        <div className="bg-white rounded-3xl p-4 border border-[#176B45]/15 shadow-sm space-y-4">
+          {/* User Profile Greeting */}
+          <div className="flex items-center gap-3 pb-3 border-b border-gray-100">
+            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#176B45] to-[#104D35] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
+              {activeCustomerName.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-[#66736A]">Hello,</div>
+              <h2 className="font-extrabold text-sm text-[#17231C] truncate uppercase tracking-tight">
+                {activeCustomerName}
+              </h2>
+              <p className="text-[11px] text-[#66736A] flex items-center gap-1 truncate">
+                <MapPin className="w-3 h-3 text-[#176B45] shrink-0" />
+                <span className="truncate">{state.savedAddresses[0]?.city || 'Bandra West, Mumbai'}</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Navigation Items */}
+          <nav className="space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeNav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveNav(item.id as CustomerNav)}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#176B45] to-[#238858] text-white shadow-sm'
+                      : 'text-[#17231C] hover:bg-[#F0F7F0] hover:text-[#176B45]'
+                  }`}
+                >
+                  <div className="flex items-center space-x-2.5 truncate">
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#176B45]'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                      isActive ? 'bg-white/25 text-white' : 'bg-[#176B45] text-white'
+                    }`}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Compact Farmer Mascot + "Support Local Farmers" */}
+          <FarmerMascot3D
+            customerName={activeCustomerName}
+            businessName={state.bulkProfile?.businessName}
+            buyerMode={customerType}
+            variant="sidebar"
+          />
         </div>
 
-        <nav className="space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveNav(item.id as CustomerNav)}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
-                  isActive
-                    ? 'bg-[#176B45] text-white shadow-sm'
-                    : 'text-[#17231C] hover:bg-[#F0F7F0] hover:text-[#176B45]'
-                }`}
-              >
-                <div className="flex items-center space-x-2.5 truncate">
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5BA66B]'}`} />
-                  <span className="truncate">{item.label}</span>
-                </div>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
-                  }`}>
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Why Choose Pure Krishi Card */}
+        <div className="bg-white rounded-3xl p-4 border border-[#176B45]/15 shadow-sm space-y-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#104D35]">
+            <Leaf className="w-4 h-4 text-[#176B45]" />
+            <span>Why Choose Pure Krishi?</span>
+          </div>
+          <ul className="space-y-2 text-xs text-[#17231C]">
+            {[
+              '100% Organic Products',
+              'Direct from Farmers',
+              'Fresh & Healthy',
+              'Eco-Friendly',
+            ].map((point) => (
+              <li key={point} className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#176B45] shrink-0" />
+                <span className="font-medium">{point}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </aside>
 
       {/* Main Content Area */}
@@ -260,94 +313,165 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
         {activeNav === 'shop' && (
           <div className="space-y-5">
 
-            {/* ── Personalized 3D Farmer Welcome ── */}
-            <FarmerMascot3D
-              customerName={activeCustomerName}
-              businessName={state.bulkProfile?.businessName}
-              buyerMode={customerType}
-              onStartShopping={() => document.getElementById('product-grid')?.scrollIntoView({ behavior: 'smooth' })}
-            />
-
-            {/* ── Buyer Mode Switch ── */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
-                <button
-                  onClick={() => setCustomerType('individual')}
-                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                    customerType === 'individual'
-                      ? 'bg-[#176B45] text-white shadow-sm'
-                      : 'text-[#17231C] hover:bg-[#F0F7F0]'
-                  }`}
-                >
-                  <User className="w-4 h-4" />
-                  Individual / Retail
-                </button>
-                <button
-                  onClick={() => setCustomerType('bulk')}
-                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                    customerType === 'bulk'
-                      ? 'bg-[#176B45] text-white shadow-sm'
-                      : 'text-[#17231C] hover:bg-[#F0F7F0]'
-                  }`}
-                >
-                  <Building2 className="w-4 h-4" />
-                  Bulk Buyer / B2B
-                  <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
-                </button>
-              </div>
-            </div>
-
             {/* ══ INDIVIDUAL VIEW ══ */}
             {customerType === 'individual' && (
               <>
-                {/* 3D Hero Section */}
-                <Suspense fallback={
-                  <div className="bg-gradient-to-r from-[#176B45] via-[#104D35] to-[#176B45] rounded-3xl p-8 text-white animate-pulse h-40" />
-                }>
-                  <Hero3DSection
-                    onShopNow={() => document.getElementById('product-grid')?.scrollIntoView({ behavior: 'smooth' })}
-                    onMeetFarmers={() => setActiveNav('farmers')}
-                  />
-                </Suspense>
+                {/* Lush Farm-Fresh Hero Banner */}
+                <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0E472E] via-[#176B45] to-[#1E7E4E] text-white shadow-xl p-6 sm:p-8">
+                  <div className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 rounded-full bg-emerald-300/15 blur-2xl" />
+                  <div className="pointer-events-none absolute -bottom-10 left-1/3 w-72 h-32 rounded-full bg-amber-300/10 blur-2xl" />
 
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-[#176B45]/15 shadow-sm">
-                  <div className="relative w-full sm:w-72">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input type="text" placeholder="Search organic fruits, veggies..." value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="w-full pl-9 pr-4 py-1.5 text-xs rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#176B45]" />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-                    {categories.map((cat) => (
-                      <button key={cat} onClick={() => setSelectedCategory(cat)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all capitalize ${
-                          selectedCategory === cat ? 'bg-[#176B45] text-white shadow-xs' : 'bg-[#FAF8F0] border border-[#176B45]/15 text-[#17231C] hover:bg-[#F0F7F0]'
-                        }`}>
-                        <span>{CATEGORY_ICONS[cat] || '🌱'}</span>
-                        <span>{cat}</span>
-                      </button>
-                    ))}
+                  <div className="relative flex flex-col lg:flex-row items-center justify-between gap-6">
+                    <div className="space-y-3.5 max-w-xl">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-xs px-3 py-1 text-[11px] font-bold text-emerald-100 border border-white/15">
+                        <Leaf className="w-3.5 h-3.5 text-emerald-300" />
+                        AI-Powered AgriTech Platform
+                      </span>
+
+                      <h1 className="text-3xl sm:text-4xl font-black leading-[1.08] tracking-tight">
+                        Farm-Fresh
+                        <br />
+                        <span className="text-amber-300">Organic Food</span>
+                        <br />
+                        Delivered
+                      </h1>
+
+                      <p className="text-xs sm:text-sm text-emerald-100/90 max-w-md leading-relaxed">
+                        Direct from verified organic farms. Zero synthetic pesticides.
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => document.getElementById('product-grid')?.scrollIntoView({ behavior: 'smooth' })}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FEF9E7] hover:bg-white text-[#104D35] text-xs font-extrabold shadow-md transition-all hover:scale-[1.02]"
+                        >
+                          <span>Shop Now</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-emerald-100">
+                          <span className="inline-flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5 text-emerald-300" /> 100% Organic</span>
+                          <span className="inline-flex items-center gap-1"><Truck className="w-3.5 h-3.5 text-emerald-300" /> Fast Delivery</span>
+                          <span className="inline-flex items-center gap-1"><UserCheck className="w-3.5 h-3.5 text-emerald-300" /> Farmer Verified</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Harvest Crate + Wooden Sign */}
+                    <div className="flex items-center gap-4 shrink-0">
+                      <div className="relative bg-white/10 backdrop-blur-xs border border-white/20 rounded-3xl p-4 flex items-center gap-4 shadow-lg">
+                        <div className="grid grid-cols-2 gap-2 text-4xl select-none" aria-hidden="true">
+                          <span className="drop-shadow">🍅</span>
+                          <span className="drop-shadow">🥬</span>
+                          <span className="drop-shadow">🥕</span>
+                          <span className="drop-shadow">🍏</span>
+                        </div>
+                        <div className="rounded-2xl bg-gradient-to-br from-[#92582c] to-[#6f3f1d] border-2 border-[#b47442] px-3.5 py-3 text-center shadow-md rotate-2">
+                          <div className="text-xs font-extrabold text-amber-50 leading-snug">
+                            Eat Healthy
+                            <br />
+                            Live Healthy
+                          </div>
+                          <div className="text-[11px] text-amber-200 mt-0.5">♡</div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {/* 3D Mid-Section — Orbiting Farm Globe */}
-                <div className="relative bg-gradient-to-br from-emerald-900/80 via-green-900/60 to-teal-900/70 rounded-3xl overflow-hidden border border-emerald-500/20 shadow-xl">
-                  <div className="absolute inset-0 opacity-[0.03]"
-                    style={{ backgroundImage: 'linear-gradient(#4ade80 1px, transparent 1px), linear-gradient(90deg, #4ade80 1px, transparent 1px)', backgroundSize: '32px 32px' }} />
-                  <div className="flex flex-col md:flex-row items-center">
-                    <div className="flex-1 p-6 md:p-8 z-10">
-                      <h2 className="text-2xl font-black text-white mb-2">Farm-to-Fork<br /><span className="text-emerald-400">Ecosystem</span></h2>
-                      <p className="text-emerald-300/70 text-sm mb-4">Every product orbits through verified farmers → organic processing → your doorstep.</p>
-                      <div className="flex flex-wrap gap-2">
-                        {['🌱 Soil-Tested', '🤖 AI-Graded', '🚜 Farmer-Verified', '📦 Fresh Packed'].map((tag) => (
-                          <span key={tag} className="text-xs bg-emerald-500/15 border border-emerald-400/20 text-emerald-300 px-3 py-1 rounded-full font-semibold">{tag}</span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="w-full md:w-80 h-56 md:h-72">
-                      <Suspense fallback={<div className="w-full h-full flex items-center justify-center text-5xl animate-spin">🌿</div>}>
-                        <MidSection3D />
-                      </Suspense>
+                {/* Buyer Mode Switch + Search */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
+                    <button
+                      onClick={() => setCustomerType('individual')}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                        customerType === 'individual'
+                          ? 'bg-[#176B45] text-white shadow-sm'
+                          : 'text-[#17231C] hover:bg-[#F0F7F0]'
+                      }`}
+                    >
+                      <User className="w-4 h-4" />
+                      Individual / Retail
+                    </button>
+                    <button
+                      onClick={() => setCustomerType('bulk')}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#17231C] hover:bg-[#F0F7F0] transition-all"
+                    >
+                      <Building2 className="w-4 h-4" />
+                      Bulk Buyer / B2B
+                      <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
+                    </button>
+                  </div>
+
+                  <div className="relative w-full sm:w-80">
+                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      placeholder="Search organic fruits, vegetables..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="w-full pl-10 pr-4 py-2.5 text-xs rounded-full bg-white border border-[#176B45]/15 shadow-xs focus:outline-none focus:ring-2 focus:ring-[#176B45]"
+                    />
+                  </div>
+                </div>
+
+                {/* Horizontal Category Cards */}
+                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                  {categories.map((cat) => {
+                    const isSelected = selectedCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        onClick={() => setSelectedCategory(cat)}
+                        className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border text-xs font-bold whitespace-nowrap transition-all shrink-0 ${
+                          isSelected
+                            ? 'bg-[#176B45] border-[#176B45] text-white shadow-md'
+                            : 'bg-white border-[#176B45]/15 text-[#17231C] hover:bg-[#F0F7F0] shadow-xs'
+                        }`}
+                      >
+                        <span className="text-lg leading-none">{CATEGORY_ICONS[cat] || '🌱'}</span>
+                        <span className="capitalize">{cat === 'all' ? 'All Products' : cat}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Section Header: Our Organic Products + Sort + Grid/List */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <Leaf className="w-5 h-5 text-[#176B45]" />
+                    <h2 className="text-lg sm:text-xl font-extrabold text-[#17231C]">Our Organic Products</h2>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as 'popular' | 'price_asc' | 'price_desc')}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-[#176B45]/15 text-xs font-semibold text-[#17231C] focus:outline-none focus:ring-2 focus:ring-[#176B45]"
+                    >
+                      <option value="popular">Sort by: Popular</option>
+                      <option value="price_asc">Price: Low to High</option>
+                      <option value="price_desc">Price: High to Low</option>
+                    </select>
+
+                    <div className="flex items-center bg-white border border-[#176B45]/15 rounded-xl p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('grid')}
+                        aria-label="Grid view"
+                        className={`p-1.5 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-[#176B45] text-white' : 'text-gray-500 hover:text-[#176B45]'}`}
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('list')}
+                        aria-label="List view"
+                        className={`p-1.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-[#176B45] text-white' : 'text-gray-500 hover:text-[#176B45]'}`}
+                      >
+                        <List className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -361,69 +485,121 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                   </div>
                 )}
 
-                <div id="product-grid" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                <div
+                  id="product-grid"
+                  className={
+                    viewMode === 'grid'
+                      ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4'
+                      : 'space-y-3'
+                  }
+                >
                   {filteredProducts.map((prod) => {
                     const cartItem = state.cart.find(i => i.product.id === prod.id);
                     const isWishlisted = wishlistIds.includes(prod.id);
+                    const draftQty = getDraftQty(prod.id);
+
                     return (
-                      <div key={prod.id} className="bg-white rounded-2xl border border-[#176B45]/15 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col group relative">
-                        <button onClick={() => toggleWishlist(prod.id)}
-                          className={`absolute top-2 right-2 z-10 p-1.5 rounded-full backdrop-blur-xs transition-colors ${isWishlisted ? 'bg-rose-50 text-rose-600' : 'bg-white/80 text-gray-400 hover:text-rose-500'}`}>
+                      <div
+                        key={prod.id}
+                        className={`bg-white rounded-3xl border border-[#176B45]/12 overflow-hidden shadow-sm hover:shadow-md transition-all relative group ${
+                          viewMode === 'list' ? 'flex flex-col sm:flex-row items-center' : 'flex flex-col'
+                        }`}
+                      >
+                        {/* Top-left Organic badge */}
+                        <span className="absolute top-3 left-3 z-10 bg-[#176B45] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full shadow-xs">
+                          Organic
+                        </span>
+
+                        {/* Top-right Wishlist Heart */}
+                        <button
+                          onClick={() => toggleWishlist(prod.id)}
+                          aria-label="Toggle wishlist"
+                          className={`absolute top-3 right-3 z-10 p-1.5 rounded-full border transition-colors ${
+                            isWishlisted
+                              ? 'bg-rose-50 border-rose-200 text-rose-600'
+                              : 'bg-white/90 border-gray-200 text-gray-400 hover:text-rose-500'
+                          }`}
+                        >
                           <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-current' : ''}`} />
                         </button>
-                        <div className="relative h-44 bg-gray-100 overflow-hidden">
-                          <img src={prod.imageUrl} alt={prod.name}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                          <div className="absolute bottom-2 left-2">
-                            <span className="bg-black/60 backdrop-blur-xs text-white font-bold text-[9px] px-2 py-0.5 rounded">{prod.verificationBadge}</span>
-                          </div>
+
+                        <div className={`${viewMode === 'list' ? 'w-full sm:w-44 h-40 shrink-0' : 'h-40 w-full'} bg-[#FAF8F0] overflow-hidden`}>
+                          <img
+                            src={prod.imageUrl}
+                            alt={prod.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
                         </div>
-                        <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+
+                        <div className="p-4 flex-1 flex flex-col justify-between space-y-2.5 w-full">
                           <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px] text-[#66736A]">
-                              <span>{prod.category}</span>
-                              <span className="font-semibold text-emerald-800">{prod.unit}</span>
+                            <h3 className="font-bold text-sm text-[#17231C] leading-snug line-clamp-1">{prod.name}</h3>
+                            <p className="text-[11px] text-[#66736A] line-clamp-1">{prod.description}</p>
+                            <div className="flex items-center justify-between pt-0.5">
+                              <div>
+                                <span className="text-base font-extrabold text-[#104D35]">₹{prod.price}</span>
+                                <span className="text-[11px] text-[#66736A]"> / {prod.unit}</span>
+                              </div>
+                              <button
+                                onClick={() => setTraceProduct(prod)}
+                                className="text-[10px] font-bold text-[#176B45] hover:underline flex items-center gap-0.5"
+                              >
+                                <span>Trace</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </button>
                             </div>
-                            <h3 className="font-bold text-sm text-[#17231C] leading-snug">{prod.name}</h3>
-                            <p className="text-xs text-[#66736A] line-clamp-2">{prod.description}</p>
                           </div>
-                          <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
-                            <div>
-                              <span className="text-[10px] text-gray-500 block">Grower:</span>
-                              <strong className="text-gray-800">{prod.farmerName}</strong>
-                            </div>
-                            <button onClick={() => setTraceProduct(prod)} className="text-[11px] font-bold text-[#176B45] hover:underline flex items-center space-x-1">
-                              <span>Trace Batch</span><ExternalLink className="w-3 h-3" />
-                            </button>
-                          </div>
-                          <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
-                            <div>
-                              <span className="text-base font-extrabold text-[#104D35]">₹{prod.price}</span>
-                              <span className="text-[10px] text-gray-500"> / {prod.unit}</span>
-                              <span className={`block text-[10px] font-semibold ${prod.availableQuantity <= 0 ? 'text-rose-600' : prod.availableQuantity <= 25 ? 'text-amber-600' : 'text-emerald-700'}`}>
-                                {prod.availableQuantity <= 0 ? 'Out of Stock' : prod.availableQuantity <= 25 ? `Only ${prod.availableQuantity} left` : `${prod.availableQuantity} available`}
-                              </span>
-                            </div>
+
+                          {/* Quantity Stepper + Add to Cart */}
+                          <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
                             {cartItem ? (
-                              <div className="flex items-center space-x-2 bg-[#F0F7F0] px-2 py-1 rounded-xl border border-[#DCECDC]">
-                                <button onClick={() => store.updateCartQuantity(prod.id, cartItem.quantity - 1)} className="p-1 text-[#176B45] hover:bg-[#DCECDC] rounded"><Minus className="w-3.5 h-3.5" /></button>
-                                <span className="font-bold text-xs text-[#176B45]">{cartItem.quantity}</span>
+                              <div className="w-full flex items-center justify-between bg-[#F0F7F0] px-2.5 py-1.5 rounded-full border border-[#DCECDC]">
+                                <button
+                                  onClick={() => store.updateCartQuantity(prod.id, cartItem.quantity - 1)}
+                                  className="p-1 text-[#176B45] hover:bg-[#DCECDC] rounded-full"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="font-extrabold text-xs text-[#104D35]">
+                                  {cartItem.quantity} in cart
+                                </span>
                                 <button
                                   disabled={cartItem.quantity >= prod.availableQuantity}
                                   onClick={() => store.updateCartQuantity(prod.id, cartItem.quantity + 1)}
-                                  className="p-1 text-[#176B45] hover:bg-[#DCECDC] rounded disabled:opacity-40"
+                                  className="p-1 text-[#176B45] hover:bg-[#DCECDC] rounded-full disabled:opacity-40"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             ) : (
-                              <button
-                                disabled={prod.availableQuantity <= 0}
-                                onClick={() => store.addToCart(prod, 1)}
-                                className="px-3.5 py-1.5 bg-[#176B45] hover:bg-[#104D35] disabled:bg-gray-300 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center space-x-1"
-                              >
-                                <ShoppingBag className="w-3.5 h-3.5" /><span>{prod.availableQuantity <= 0 ? 'Sold Out' : 'Add'}</span>
-                              </button>
+                              <>
+                                <div className="flex items-center gap-1.5 bg-[#FAF8F0] px-2 py-1 rounded-full border border-gray-200">
+                                  <button
+                                    type="button"
+                                    onClick={() => setQtyDraft(prev => ({ ...prev, [prod.id]: Math.max(1, draftQty - 1) }))}
+                                    className="p-0.5 text-gray-600 hover:text-[#176B45]"
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <span className="text-xs font-bold text-[#17231C] w-4 text-center">{draftQty}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setQtyDraft(prev => ({ ...prev, [prod.id]: Math.min(prod.availableQuantity || 99, draftQty + 1) }))}
+                                    className="p-0.5 text-gray-600 hover:text-[#176B45]"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                </div>
+
+                                <button
+                                  disabled={prod.availableQuantity <= 0}
+                                  onClick={() => store.addToCart(prod, draftQty)}
+                                  className="flex-1 py-2 px-3 bg-[#176B45] hover:bg-[#104D35] disabled:bg-gray-300 text-white text-xs font-bold rounded-full shadow-xs transition-all flex items-center justify-center gap-1.5"
+                                >
+                                  <ShoppingBag className="w-3.5 h-3.5" />
+                                  <span>{prod.availableQuantity <= 0 ? 'Sold Out' : 'Add to Cart'}</span>
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -431,15 +607,74 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                     );
                   })}
                 </div>
+
+                {/* Bottom 4-Column Trust Bar */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-white rounded-3xl p-4 border border-[#176B45]/12 shadow-xs">
+                  <div className="flex items-center gap-3 p-2">
+                    <div className="w-10 h-10 rounded-2xl bg-[#F0F7F0] text-[#176B45] flex items-center justify-center shrink-0">
+                      <Sprout className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-[#17231C]">Farm to Fork</div>
+                      <div className="text-[11px] text-[#66736A]">Naturally</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 p-2">
+                    <div className="w-10 h-10 rounded-2xl bg-[#F0F7F0] text-[#176B45] flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-[#17231C]">Verified Farmers</div>
+                      <div className="text-[11px] text-[#66736A]">& Quality</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 p-2">
+                    <div className="w-10 h-10 rounded-2xl bg-[#F0F7F0] text-[#176B45] flex items-center justify-center shrink-0">
+                      <Truck className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-[#17231C]">Fast & Safe</div>
+                      <div className="text-[11px] text-[#66736A]">Delivery</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 p-2">
+                    <div className="w-10 h-10 rounded-2xl bg-[#F0F7F0] text-[#176B45] flex items-center justify-center shrink-0">
+                      <Headphones className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-[#17231C]">24x7</div>
+                      <div className="text-[11px] text-[#66736A]">Support</div>
+                    </div>
+                  </div>
+                </div>
               </>
             )}
 
             {/* ══ BULK BUYER VIEW ══ */}
             {customerType === 'bulk' && (
-              <BulkBuyerDashboard
-                approvedProducts={approvedProducts}
-                categories={categories}
-              />
+              <>
+                <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
+                  <button
+                    onClick={() => setCustomerType('individual')}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#17231C] hover:bg-[#F0F7F0] transition-all"
+                  >
+                    <User className="w-4 h-4" />
+                    Individual / Retail
+                  </button>
+                  <button
+                    onClick={() => setCustomerType('bulk')}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#176B45] text-white shadow-sm transition-all"
+                  >
+                    <Building2 className="w-4 h-4" />
+                    Bulk Buyer / B2B
+                    <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
+                  </button>
+                </div>
+                <BulkBuyerDashboard
+                  approvedProducts={approvedProducts}
+                  categories={categories}
+                />
+              </>
             )}
 
           </div>
