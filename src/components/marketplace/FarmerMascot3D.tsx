@@ -118,98 +118,33 @@ export const FarmerMascot3D: React.FC<FarmerMascot3DProps> = ({
   if (variant === 'sidebar') {
     return (
       <div
-        className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#FAF8F0] to-[#EAF5EB] border border-[#176B45]/15 p-3 shadow-inner"
+        className="relative overflow-hidden rounded-2xl border border-[#176B45]/15 shadow-sm group"
         role="region"
         aria-label="Support Local Farmers"
       >
-        <div className="flex items-end justify-between gap-2">
-          {/* Farmer Character */}
-          <div className="relative w-20 h-24 shrink-0">
-            <svg viewBox="0 0 120 128" className="w-full h-full overflow-visible" aria-hidden="true">
-              <defs>
-                <radialGradient id="sbFaceGrad" cx="45%" cy="35%" r="60%">
-                  <stop offset="0%" stopColor="#fbd3b6" />
-                  <stop offset="100%" stopColor="#e5a97c" />
-                </radialGradient>
-                <linearGradient id="sbTurbanGrad" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#ffffff" />
-                  <stop offset="100%" stopColor="#e5e7eb" />
-                </linearGradient>
-                <linearGradient id="sbShirtGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#fef3c7" />
-                  <stop offset="100%" stopColor="#fde68a" />
-                </linearGradient>
-              </defs>
-              {/* Torso & Vest */}
-              <path d="M22 124 C24 88, 96 88, 98 124 Z" fill="url(#sbShirtGrad)" />
-              <path d="M40 90 L60 124 L80 90 Z" fill="#15803d" opacity="0.18" />
-              {/* Thumbs-up / Waving Arm */}
-              <g
-                style={{
-                  transformOrigin: '24px 96px',
-                  animation: !reducedMotion && isSpeaking ? 'pkFarmerWave 1.4s ease-in-out infinite' : undefined,
-                }}
-              >
-                <path d="M28 98 Q12 84 14 68" stroke="#fde68a" strokeWidth="11" strokeLinecap="round" fill="none" />
-                <circle cx="14" cy="64" r="7.5" fill="url(#sbFaceGrad)" />
-              </g>
-              {/* Head */}
-              <circle cx="60" cy="60" r="24" fill="url(#sbFaceGrad)" />
-              <circle cx="44" cy="65" r="4" fill="#fb7185" opacity="0.3" />
-              <circle cx="76" cy="65" r="4" fill="#fb7185" opacity="0.3" />
-              {/* Eyes & Mustache */}
-              <circle cx="51" cy="56" r="2.8" fill="#17231C" />
-              <circle cx="69" cy="56" r="2.8" fill="#17231C" />
-              <path d="M48 64 Q54 61 60 64 Q66 61 72 64" stroke="#451a03" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-              {isSpeaking && !reducedMotion ? (
-                <ellipse cx="60" cy="70" rx="5.5" ry="3.8" fill="#991b1b">
-                  <animate attributeName="ry" values="1.5;4.5;2;4;1.5" dur="0.55s" repeatCount="indefinite" />
-                </ellipse>
-              ) : (
-                <path d="M53 69 Q60 75 67 69" stroke="#7c2d12" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-              )}
-              {/* Traditional Pagdi / Turban */}
-              <path d="M32 48 C30 22, 90 22, 88 48 Q60 40 32 48 Z" fill="url(#sbTurbanGrad)" stroke="#d1d5db" strokeWidth="1.5" />
-              <path d="M36 42 Q60 32 84 42" stroke="#16a34a" strokeWidth="3" fill="none" />
-            </svg>
-          </div>
-
-          {/* Wooden "Support Local Farmers" Sign */}
-          <div className="flex-1 flex flex-col items-end gap-2">
-            <div className="w-full rounded-xl bg-gradient-to-br from-[#92582c] to-[#6f3f1d] border-2 border-[#b47442] px-2.5 py-2 text-center shadow-md -rotate-2">
-              <p className="text-[11px] font-extrabold text-amber-50 leading-tight tracking-tight">
-                Support
-                <br />
-                Local Farmers
-              </p>
-              <div className="text-[9px] text-amber-200/80 mt-0.5">♡ Pure Krishi</div>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={speakGreeting}
-                className="p-1.5 rounded-lg bg-white border border-[#176B45]/20 text-[#104D35] hover:bg-[#F0F7F0] transition-colors"
-                title="Replay Farmer Greeting"
-              >
-                <RotateCcw className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="p-1.5 rounded-lg bg-white border border-[#176B45]/20 text-[#104D35] hover:bg-[#F0F7F0] transition-colors"
-                title={muted ? 'Unmute Voice' : 'Mute Voice'}
-              >
-                {muted ? <VolumeX className="w-3 h-3 text-amber-600" /> : <Volume2 className="w-3 h-3 text-emerald-700" />}
-              </button>
-            </div>
-          </div>
+        <img
+          src="/images/farmer-support.jpg"
+          alt="Support Local Farmers"
+          className="w-full h-44 object-cover object-top"
+        />
+        <div className="absolute bottom-2 right-2 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={speakGreeting}
+            className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs border border-[#176B45]/20 text-[#104D35] hover:bg-white shadow-xs transition-colors"
+            title="Replay Farmer Greeting"
+          >
+            <RotateCcw className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs border border-[#176B45]/20 text-[#104D35] hover:bg-white shadow-xs transition-colors"
+            title={muted ? 'Unmute Voice' : 'Mute Voice'}
+          >
+            {muted ? <VolumeX className="w-3 h-3 text-amber-600" /> : <Volume2 className="w-3 h-3 text-emerald-700" />}
+          </button>
         </div>
-        <style>{`
-          @keyframes pkFarmerWave {
-            0%, 100% { transform: rotate(0deg); }
-            50% { transform: rotate(-14deg); }
-          }
-        `}</style>
       </div>
     );
   }

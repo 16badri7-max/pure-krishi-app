@@ -52,6 +52,20 @@ export type CustomerNav =
   | 'profile'
   | 'support';
 
+const BROKEN_IMAGE_OVERRIDES: Record<string, string> = {
+  'photo-1626200419199-391ae4be7a41': '/images/millet-grains.jpg',
+  'photo-1558618666-fcd25c85cd64': '/images/millet-grains.jpg',
+  'photo-1593642632559-0c6d3fc62b89': '/images/millet-grains.jpg',
+  'photo-1585032226651-759b368d7246': '/images/organic-pulses.jpg',
+};
+
+function getSafeProductImage(url: string): string {
+  for (const [brokenId, replacement] of Object.entries(BROKEN_IMAGE_OVERRIDES)) {
+    if (url.includes(brokenId)) return replacement;
+  }
+  return url;
+}
+
 const CATEGORY_ICONS: Record<string, string> = {
   all: '🌿',
   Vegetables: '🥦',
@@ -317,64 +331,46 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
             {customerType === 'individual' && (
               <>
                 {/* Lush Farm-Fresh Hero Banner */}
-                <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0E472E] via-[#176B45] to-[#1E7E4E] text-white shadow-xl p-6 sm:p-8">
-                  <div className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 rounded-full bg-emerald-300/15 blur-2xl" />
-                  <div className="pointer-events-none absolute -bottom-10 left-1/3 w-72 h-32 rounded-full bg-amber-300/10 blur-2xl" />
+                <div className="relative overflow-hidden rounded-3xl bg-[#0E472E] text-white shadow-xl min-h-[260px] flex items-center">
+                  <img
+                    src="/images/hero-farm-banner.jpg"
+                    alt="Farm-Fresh Organic Food Delivered"
+                    className="absolute inset-0 w-full h-full object-cover object-right"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#0B3B24] via-[#0E472E]/90 to-transparent" />
 
-                  <div className="relative flex flex-col lg:flex-row items-center justify-between gap-6">
-                    <div className="space-y-3.5 max-w-xl">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-xs px-3 py-1 text-[11px] font-bold text-emerald-100 border border-white/15">
-                        <Leaf className="w-3.5 h-3.5 text-emerald-300" />
-                        AI-Powered AgriTech Platform
-                      </span>
+                  <div className="relative z-10 p-6 sm:p-8 max-w-xl space-y-3.5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-xs px-3 py-1 text-[11px] font-bold text-emerald-100 border border-white/15">
+                      <Leaf className="w-3.5 h-3.5 text-emerald-300" />
+                      AI-Powered AgriTech Platform
+                    </span>
 
-                      <h1 className="text-3xl sm:text-4xl font-black leading-[1.08] tracking-tight">
-                        Farm-Fresh
-                        <br />
-                        <span className="text-amber-300">Organic Food</span>
-                        <br />
-                        Delivered
-                      </h1>
+                    <h1 className="text-3xl sm:text-4xl font-black leading-[1.08] tracking-tight drop-shadow-sm">
+                      Farm-Fresh
+                      <br />
+                      <span className="text-amber-300">Organic Food</span>
+                      <br />
+                      Delivered
+                    </h1>
 
-                      <p className="text-xs sm:text-sm text-emerald-100/90 max-w-md leading-relaxed">
-                        Direct from verified organic farms. Zero synthetic pesticides.
-                      </p>
+                    <p className="text-xs sm:text-sm text-emerald-50/95 max-w-md leading-relaxed">
+                      Direct from verified organic farms. Zero synthetic pesticides.
+                    </p>
 
-                      <div className="flex flex-wrap items-center gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => document.getElementById('product-grid')?.scrollIntoView({ behavior: 'smooth' })}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FEF9E7] hover:bg-white text-[#104D35] text-xs font-extrabold shadow-md transition-all hover:scale-[1.02]"
-                        >
-                          <span>Shop Now</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById('product-grid')?.scrollIntoView({ behavior: 'smooth' })}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FEF9E7] hover:bg-white text-[#104D35] text-xs font-extrabold shadow-md transition-all hover:scale-[1.02]"
+                      >
+                        <span>Shop Now</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
 
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-emerald-100">
-                          <span className="inline-flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5 text-emerald-300" /> 100% Organic</span>
-                          <span className="inline-flex items-center gap-1"><Truck className="w-3.5 h-3.5 text-emerald-300" /> Fast Delivery</span>
-                          <span className="inline-flex items-center gap-1"><UserCheck className="w-3.5 h-3.5 text-emerald-300" /> Farmer Verified</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right Harvest Crate + Wooden Sign */}
-                    <div className="flex items-center gap-4 shrink-0">
-                      <div className="relative bg-white/10 backdrop-blur-xs border border-white/20 rounded-3xl p-4 flex items-center gap-4 shadow-lg">
-                        <div className="grid grid-cols-2 gap-2 text-4xl select-none" aria-hidden="true">
-                          <span className="drop-shadow">🍅</span>
-                          <span className="drop-shadow">🥬</span>
-                          <span className="drop-shadow">🥕</span>
-                          <span className="drop-shadow">🍏</span>
-                        </div>
-                        <div className="rounded-2xl bg-gradient-to-br from-[#92582c] to-[#6f3f1d] border-2 border-[#b47442] px-3.5 py-3 text-center shadow-md rotate-2">
-                          <div className="text-xs font-extrabold text-amber-50 leading-snug">
-                            Eat Healthy
-                            <br />
-                            Live Healthy
-                          </div>
-                          <div className="text-[11px] text-amber-200 mt-0.5">♡</div>
-                        </div>
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-emerald-50">
+                        <span className="inline-flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5 text-emerald-300" /> 100% Organic</span>
+                        <span className="inline-flex items-center gap-1"><Truck className="w-3.5 h-3.5 text-emerald-300" /> Fast Delivery</span>
+                        <span className="inline-flex items-center gap-1"><UserCheck className="w-3.5 h-3.5 text-emerald-300" /> Farmer Verified</span>
                       </div>
                     </div>
                   </div>
@@ -417,21 +413,21 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                 </div>
 
                 {/* Horizontal Category Cards */}
-                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                <div className="grid grid-cols-3 sm:grid-cols-7 gap-2.5">
                   {categories.map((cat) => {
                     const isSelected = selectedCategory === cat;
                     return (
                       <button
                         key={cat}
                         onClick={() => setSelectedCategory(cat)}
-                        className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border text-xs font-bold whitespace-nowrap transition-all shrink-0 ${
+                        className={`flex flex-col items-center justify-center gap-1.5 px-3 py-3 rounded-2xl border text-xs font-bold transition-all ${
                           isSelected
                             ? 'bg-[#176B45] border-[#176B45] text-white shadow-md'
-                            : 'bg-white border-[#176B45]/15 text-[#17231C] hover:bg-[#F0F7F0] shadow-xs'
+                            : 'bg-white border-[#176B45]/12 text-[#17231C] hover:bg-[#F0F7F0] shadow-xs'
                         }`}
                       >
-                        <span className="text-lg leading-none">{CATEGORY_ICONS[cat] || '🌱'}</span>
-                        <span className="capitalize">{cat === 'all' ? 'All Products' : cat}</span>
+                        <span className="text-2xl leading-none">{CATEGORY_ICONS[cat] || '🌱'}</span>
+                        <span className="capitalize text-[11px] truncate max-w-full">{cat === 'all' ? 'All' : cat}</span>
                       </button>
                     );
                   })}
@@ -525,7 +521,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
 
                         <div className={`${viewMode === 'list' ? 'w-full sm:w-44 h-40 shrink-0' : 'h-40 w-full'} bg-[#FAF8F0] overflow-hidden`}>
                           <img
-                            src={prod.imageUrl}
+                            src={getSafeProductImage(prod.imageUrl)}
                             alt={prod.name}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
