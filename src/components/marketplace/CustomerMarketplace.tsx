@@ -28,6 +28,7 @@ import {
   Leaf,
   Sprout,
   Headphones,
+  Video,
 } from 'lucide-react';
 import { useStore } from '../../services/useStore';
 import { centralApi, type CustomerFeedbackItem } from '../../lib/centralApi';
@@ -40,6 +41,7 @@ import { Modal } from '../common/Modal';
 import { ProfileEditorModal } from '../common/ProfileEditorModal';
 import { FarmerMascot3D } from './FarmerMascot3D';
 import { BulkBuyerDashboard } from './BulkBuyerDashboard';
+import { FarmMediaGallery } from './FarmMediaGallery';
 import { GrowingPlantLoader, OrderSuccessCelebration } from './MarketplaceEffects';
 
 export type CustomerNav = 
@@ -118,8 +120,8 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
     return () => window.removeEventListener('pk-customer-feedback-refresh', loadFeedback);
   }, [state.currentUser.id]);
 
-  // Customer type: individual or bulk
-  const [customerType, setCustomerType] = useState<'individual' | 'bulk'>('individual');
+  // Customer type: individual, bulk, or farm cultivation media
+  const [customerType, setCustomerType] = useState<'individual' | 'bulk' | 'farm_media'>('individual');
   const activeCustomerName = authUser?.name || state.currentUser.name;
 
   // Wishlist & Marketplace View State
@@ -293,7 +295,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
           <FarmerMascot3D
             customerName={activeCustomerName}
             businessName={state.bulkProfile?.businessName}
-            buyerMode={customerType}
+            buyerMode={customerType === 'bulk' ? 'bulk' : 'individual'}
             variant="sidebar"
           />
         </div>
@@ -378,14 +380,10 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
 
                 {/* Buyer Mode Switch + Search */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
+                  <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
                     <button
                       onClick={() => setCustomerType('individual')}
-                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                        customerType === 'individual'
-                          ? 'bg-[#176B45] text-white shadow-sm'
-                          : 'text-[#17231C] hover:bg-[#F0F7F0]'
-                      }`}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#176B45] text-white shadow-sm transition-all"
                     >
                       <User className="w-4 h-4" />
                       Individual / Retail
@@ -397,6 +395,13 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                       <Building2 className="w-4 h-4" />
                       Bulk Buyer / B2B
                       <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
+                    </button>
+                    <button
+                      onClick={() => setCustomerType('farm_media')}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#17231C] hover:bg-[#F0F7F0] transition-all"
+                    >
+                      <Video className="w-4 h-4 text-[#176B45]" />
+                      Farm Videos &amp; Photos
                     </button>
                   </div>
 
@@ -649,7 +654,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
             {/* ══ BULK BUYER VIEW ══ */}
             {customerType === 'bulk' && (
               <>
-                <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
+                <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
                   <button
                     onClick={() => setCustomerType('individual')}
                     className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#17231C] hover:bg-[#F0F7F0] transition-all"
@@ -665,11 +670,49 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                     Bulk Buyer / B2B
                     <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
                   </button>
+                  <button
+                    onClick={() => setCustomerType('farm_media')}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#17231C] hover:bg-[#F0F7F0] transition-all"
+                  >
+                    <Video className="w-4 h-4 text-[#176B45]" />
+                    Farm Videos &amp; Photos
+                  </button>
                 </div>
                 <BulkBuyerDashboard
                   approvedProducts={approvedProducts}
                   categories={categories}
                 />
+              </>
+            )}
+
+            {/* ══ FARM VIDEOS & PHOTOS VIEW ══ */}
+            {customerType === 'farm_media' && (
+              <>
+                <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#176B45]/15 shadow-sm w-fit">
+                  <button
+                    onClick={() => setCustomerType('individual')}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#17231C] hover:bg-[#F0F7F0] transition-all"
+                  >
+                    <User className="w-4 h-4" />
+                    Individual / Retail
+                  </button>
+                  <button
+                    onClick={() => setCustomerType('bulk')}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#17231C] hover:bg-[#F0F7F0] transition-all"
+                  >
+                    <Building2 className="w-4 h-4" />
+                    Bulk Buyer / B2B
+                    <span className="bg-amber-400 text-stone-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">B2B</span>
+                  </button>
+                  <button
+                    onClick={() => setCustomerType('farm_media')}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#176B45] text-white shadow-sm transition-all"
+                  >
+                    <Video className="w-4 h-4" />
+                    Farm Videos &amp; Photos
+                  </button>
+                </div>
+                <FarmMediaGallery />
               </>
             )}
 
