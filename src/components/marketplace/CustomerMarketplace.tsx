@@ -434,7 +434,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
                 </div>
 
                 {/* Section Header: Our Organic Products + Sort + Grid/List */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FBFDF8]/90 backdrop-blur-xs px-4 py-2.5 rounded-2xl border border-[#176B45]/15 shadow-xs">
                   <div className="flex items-center gap-2">
                     <Leaf className="w-5 h-5 text-[#176B45]" />
                     <h2 className="text-lg sm:text-xl font-extrabold text-[#17231C]">Our Organic Products</h2>

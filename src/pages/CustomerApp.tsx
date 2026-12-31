@@ -166,7 +166,7 @@ export const CustomerApp: React.FC = () => {
       className="min-h-screen text-[#17231C] flex flex-col relative overflow-x-hidden"
       style={{
         backgroundImage:
-          'linear-gradient(180deg, rgba(244, 249, 236, 0.76) 0%, rgba(250, 248, 238, 0.68) 50%, rgba(236, 245, 228, 0.74) 100%), url(/images/agri-land-bg.jpg)',
+          'linear-gradient(180deg, rgba(10, 42, 25, 0.46) 0%, rgba(16, 58, 35, 0.34) 50%, rgba(9, 38, 22, 0.48) 100%), url(/images/agri-land-bg.jpg)',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         backgroundAttachment: 'fixed',
