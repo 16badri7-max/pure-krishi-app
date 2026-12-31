@@ -1888,11 +1888,13 @@ export const adminApi = {
     payload: { role?: string; status?: string },
     token: string | null,
   ) {
-    const viaBackend = await callBackendJson(`/admin/users/${userId}/role`, token, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }).catch(() => null);
-    if (viaBackend) return;
+    if (backendApiUrl && token) {
+      await callBackendJson(`/admin/users/${userId}/role`, token, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      return;
+    }
 
     const sb = requireSupabase();
     const { data: prev } = await sb.from('profiles').select('role, status').eq('id', userId).maybeSingle();
@@ -1903,6 +1905,39 @@ export const adminApi = {
     const { error } = await sb.from('profiles').update(updateObj).eq('id', userId);
     if (error) throw new Error(error.message);
     await writeAuditLog('ADMIN_USER_ROLE_UPDATED', 'profiles', userId, prev, updateObj);
+  },
+
+  async provisionStaffProfile(
+    input: {
+      email: string;
+      role: 'super_admin' | 'operations_admin' | 'warehouse_staff' | 'agricultural_expert' | 'delivery_partner';
+      name?: string;
+      phone?: string;
+      department?: string;
+      roleTitle?: string;
+      warehouseId?: string;
+    },
+    token: string | null,
+  ) {
+    if (backendApiUrl && token) {
+      return await callBackendJson('/admin/users/provision', token, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    }
+
+    const sb = requireSupabase();
+    const { data, error } = await sb.rpc('admin_provision_staff_profile', {
+      p_email: input.email.trim().toLowerCase(),
+      p_role: input.role,
+      p_name: input.name?.trim() || null,
+      p_phone: input.phone?.trim() || null,
+      p_department: input.department?.trim() || 'Operations',
+      p_role_title: input.roleTitle?.trim() || null,
+      p_warehouse_id: input.warehouseId || null,
+    });
+    if (error) throw new Error(error.message);
+    return data;
   },
 
   async addEmployeeRecord(emp: Omit<EmployeeRecord, 'id'>) {

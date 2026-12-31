@@ -19,6 +19,8 @@ const mockAuthState = {
   isAuthenticated: false,
   isLoading: false,
   authMode: 'supabase' as const,
+  authError: null as string | null,
+  clearAuthError: vi.fn(),
   theme: 'light' as const,
   toggleTheme: vi.fn(),
   signIn: vi.fn(),
@@ -216,5 +218,19 @@ describe('Pure Krishi Admin RBAC & Security Matrix', () => {
     expect(sidebarNav.className).toContain('overflow-y-auto');
     expect(mainScroll.className).toContain('overflow-y-auto');
     expect(screen.getByText(/DEMAND-FIRST/i)).toBeInTheDocument();
+  });
+
+  it('displays clear missing-profile authError on AdminLogin when session lacks public.profiles row', () => {
+    mockAuthState.isAuthenticated = false;
+    mockAuthState.user = null;
+    mockAuthState.authError =
+      'Access denied: No matching profile found in public.profiles for admin@purekrishi.org (Auth UID: uid-123).';
+
+    render(<AdminLogin />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /No matching profile found in public\.profiles/i,
+    );
+    mockAuthState.authError = null;
   });
 });

@@ -13,7 +13,7 @@ import {
 import { useAdminAuth } from '../lib/auth';
 
 export const AdminLogin: React.FC = () => {
-  const { signIn, authMode, theme, toggleTheme } = useAdminAuth();
+  const { signIn, authMode, authError, clearAuthError, theme, toggleTheme } = useAdminAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -23,6 +23,7 @@ export const AdminLogin: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    clearAuthError?.();
     setLoading(true);
     try {
       await signIn(email, password);
@@ -153,13 +154,13 @@ export const AdminLogin: React.FC = () => {
               </div>
             </div>
 
-            {error && (
+            {(error || authError) && (
               <div
                 role="alert"
                 className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-start gap-2"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
+                <span>{error || authError}</span>
               </div>
             )}
 

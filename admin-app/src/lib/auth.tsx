@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { backendApiUrl, isSupabaseConfigured, supabase } from './supabase';
 import { isAuthorizedAdminRole } from './rbac';
 import type { AdminUserProfile, AnyPlatformRole } from '../types/admin';
@@ -15,6 +15,8 @@ export interface AdminAuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   authMode: 'supabase' | 'backend' | 'unconfigured';
+  authError: string | null;
+  clearAuthError: () => void;
   theme: ThemeMode;
   toggleTheme: () => void;
   signIn: (email: string, password: string) => Promise<AdminUserProfile>;
@@ -58,8 +60,15 @@ async function fetchActiveAdminProfile(
   };
 }
 
+function formatMissingProfileError(email: string | undefined, userId: string): string {
+  const accountLabel = email ? `${email} (Auth UID: ${userId})` : `Auth UID: ${userId}`;
+  return `Access denied: No matching profile found in public.profiles for ${accountLabel}. Contact a Super Administrator to provision this account via admin_provision_staff_profile (or bootstrap_first_super_admin for initial setup).`;
+}
+
 export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AdminUserProfile | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const isSigningInRef = useRef(false);
   const [accessToken, setAccessToken] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem(ADMIN_TOKEN_KEY);
@@ -102,7 +111,12 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
   const commitSession = useCallback((profile: AdminUserProfile, token: string | null) => {
+    setAuthError(null);
     setUser(profile);
     setAccessToken(token);
     try {
@@ -113,19 +127,58 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  const validateSessionProfile = useCallback(
+    async (
+      userId: string,
+      email: string | undefined,
+    ): Promise<{ profile: AdminUserProfile | null; denialReason: string | null }> => {
+      const { profile, errorMessage } = await fetchActiveAdminProfile(userId);
+      if (errorMessage) {
+        return {
+          profile: null,
+          denialReason: `Unable to verify administrator profile from database: ${errorMessage}`,
+        };
+      }
+      if (!profile) {
+        return {
+          profile: null,
+          denialReason: formatMissingProfileError(email, userId),
+        };
+      }
+      if (profile.status !== 'active') {
+        return {
+          profile: null,
+          denialReason: `Access denied: Account status is "${profile.status}". Contact a Super Administrator.`,
+        };
+      }
+      if (!isAuthorizedAdminRole(profile.role)) {
+        return {
+          profile: null,
+          denialReason: `Access denied: Role "${profile.role}" is not authorized for the Pure Krishi Admin application.`,
+        };
+      }
+      return { profile, denialReason: null };
+    },
+    [],
+  );
+
   const verifyCurrentSession = useCallback(async () => {
     if (isSupabaseConfigured && supabase) {
       const { data: sessionData } = await supabase.auth.getSession();
       const session = sessionData.session;
       if (session?.user) {
         // Always verify authoritative role & status against database profiles (never user_metadata)
-        const { profile } = await fetchActiveAdminProfile(session.user.id);
-        if (profile && profile.status === 'active' && isAuthorizedAdminRole(profile.role)) {
+        const { profile, denialReason } = await validateSessionProfile(
+          session.user.id,
+          session.user.email,
+        );
+        if (profile) {
           commitSession(profile, session.access_token);
           return;
         }
         await supabase.auth.signOut();
         clearSessionState();
+        if (denialReason) setAuthError(denialReason);
         return;
       }
     }
@@ -171,26 +224,37 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
     }
 
-    const { data: authListener } = sb.auth.onAuthStateChange(async (event, session) => {
+    const { data: authListener } = sb.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
       if (event === 'SIGNED_OUT' || !session?.user) {
         clearSessionState();
         return;
       }
-      const { profile } = await fetchActiveAdminProfile(session.user.id);
-      if (profile && profile.status === 'active' && isAuthorizedAdminRole(profile.role)) {
-        commitSession(profile, session.access_token);
-      } else {
-        await sb.auth.signOut();
-        clearSessionState();
-      }
+      // Avoid racing with signIn()'s explicit verification & detailed error handling,
+      // and defer DB calls outside the Supabase auth callback to avoid lock deadlocks.
+      if (isSigningInRef.current) return;
+      setTimeout(() => {
+        if (!mounted || isSigningInRef.current) return;
+        void validateSessionProfile(session.user.id, session.user.email).then(
+          async ({ profile, denialReason }) => {
+            if (!mounted || isSigningInRef.current) return;
+            if (profile) {
+              commitSession(profile, session.access_token);
+            } else {
+              await sb.auth.signOut();
+              clearSessionState();
+              if (denialReason) setAuthError(denialReason);
+            }
+          },
+        );
+      }, 0);
     });
 
     return () => {
       mounted = false;
       authListener.subscription.unsubscribe();
     };
-  }, [clearSessionState, commitSession, verifyCurrentSession]);
+  }, [clearSessionState, commitSession, validateSessionProfile, verifyCurrentSession]);
 
   const signIn = async (email: string, password: string): Promise<AdminUserProfile> => {
     const cleanEmail = email.trim().toLowerCase();
@@ -198,50 +262,50 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       throw new Error('Administrator email and password are required.');
     }
 
+    setAuthError(null);
+
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password,
-      });
-      if (error || !data.user || !data.session) {
-        throw new Error(error?.message || 'Invalid administrator credentials.');
-      }
+      isSigningInRef.current = true;
+      try {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (error || !data.user || !data.session) {
+          throw new Error(error?.message || 'Invalid administrator credentials.');
+        }
 
-      const { profile, errorMessage } = await fetchActiveAdminProfile(data.user.id);
-      if (errorMessage) {
-        await supabase.auth.signOut();
-        throw new Error(`Unable to verify administrator profile from database: ${errorMessage}`);
-      }
-      if (!profile) {
-        await supabase.auth.signOut();
-        throw new Error(
-          `Access denied: No row found in public.profiles for ${cleanEmail} (Auth UID: ${data.user.id}). Insert/promote this user as super_admin in Supabase SQL Editor and sign in again.`,
+        const { profile, denialReason } = await validateSessionProfile(
+          data.user.id,
+          data.user.email || cleanEmail,
         );
-      }
-      if (profile.status !== 'active') {
-        await supabase.auth.signOut();
-        throw new Error(`Access denied: Account status is "${profile.status}".`);
-      }
-      if (!isAuthorizedAdminRole(profile.role)) {
-        await supabase.auth.signOut();
-        throw new Error(
-          `Access denied: Role "${profile.role}" is not authorized for the Pure Krishi Admin application.`,
-        );
-      }
+        if (!profile) {
+          await supabase.auth.signOut();
+          clearSessionState();
+          const msg = denialReason || formatMissingProfileError(cleanEmail, data.user.id);
+          setAuthError(msg);
+          throw new Error(msg);
+        }
 
-      commitSession(profile, data.session.access_token);
+        commitSession(profile, data.session.access_token);
 
-      await supabase.from('audit_logs').insert({
-        user_id: profile.id,
-        actor_name: profile.name,
-        actor_role: profile.role,
-        action: 'ADMIN_SESSION_SIGN_IN',
-        entity_type: 'profiles',
-        entity_id: profile.id,
-        new_values: { email: profile.email, role: profile.role },
-      });
+        await supabase
+          .from('audit_logs')
+          .insert({
+            user_id: profile.id,
+            actor_name: profile.name,
+            actor_role: profile.role,
+            action: 'ADMIN_SESSION_SIGN_IN',
+            entity_type: 'profiles',
+            entity_id: profile.id,
+            new_values: { email: profile.email, role: profile.role },
+          })
+          .then(() => undefined, () => undefined);
 
-      return profile;
+        return profile;
+      } finally {
+        isSigningInRef.current = false;
+      }
     }
 
     if (backendApiUrl) {
@@ -295,6 +359,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         .then(() => undefined, () => undefined);
       await supabase.auth.signOut();
     }
+    setAuthError(null);
     clearSessionState();
   };
 
@@ -312,6 +377,8 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         isAuthenticated: Boolean(user),
         isLoading,
         authMode,
+        authError,
+        clearAuthError,
         theme,
         toggleTheme,
         signIn,

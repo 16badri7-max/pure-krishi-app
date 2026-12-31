@@ -40,6 +40,15 @@ export const RolesPage: React.FC = () => {
   const [roleMatrix, setRoleMatrix] = useState<RolePermissionConfig[]>(DEFAULT_ROLE_MATRIX);
   const [search, setSearch] = useState('');
   const [empModalOpen, setEmpModalOpen] = useState(false);
+  const [provisionModalOpen, setProvisionModalOpen] = useState(false);
+  const [provisionForm, setProvisionForm] = useState({
+    email: '',
+    name: '',
+    phone: '',
+    role: 'operations_admin' as 'super_admin' | 'operations_admin' | 'warehouse_staff' | 'agricultural_expert' | 'delivery_partner',
+    department: 'Operations',
+    roleTitle: '',
+  });
   const [empForm, setEmpForm] = useState({
     fullName: '',
     email: '',
@@ -116,6 +125,37 @@ export const RolesPage: React.FC = () => {
     }
   };
 
+  const handleProvisionAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageRoles) return;
+    if (provisionForm.role === 'super_admin' && !canManageSuperAdmins) {
+      setBanner({ type: 'error', message: 'Only Super Admin can provision Super Admin accounts.' });
+      return;
+    }
+    try {
+      await adminApi.provisionStaffProfile(provisionForm, accessToken);
+      setProvisionModalOpen(false);
+      setProvisionForm({
+        email: '',
+        name: '',
+        phone: '',
+        role: 'operations_admin',
+        department: 'Operations',
+        roleTitle: '',
+      });
+      setBanner({
+        type: 'success',
+        message: `Provisioned ${ROLE_DISPLAY_NAMES[provisionForm.role] || provisionForm.role} profile for ${provisionForm.email}.`,
+      });
+      await load();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to provision admin profile.',
+      });
+    }
+  };
+
   const filteredProfiles = profiles.filter(
     p =>
       p.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -132,12 +172,20 @@ export const RolesPage: React.FC = () => {
         subtitle="Enforce role-based access across super_admin, operations_admin, warehouse_staff, agricultural_expert, and delivery_partner."
         actions={
           canManageRoles && (
-            <button
-              onClick={() => setEmpModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#176B45] text-white text-xs font-bold"
-            >
-              <Plus className="w-4 h-4" /> Add Staff Record
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setProvisionModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#104D35] hover:bg-[#0d3f2b] text-white text-xs font-bold"
+              >
+                <Shield className="w-4 h-4" /> Provision Admin Profile
+              </button>
+              <button
+                onClick={() => setEmpModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#176B45] text-white text-xs font-bold"
+              >
+                <Plus className="w-4 h-4" /> Add Staff Record
+              </button>
+            </div>
           )
         }
       />
@@ -342,6 +390,79 @@ export const RolesPage: React.FC = () => {
           </div>
         </DataCard>
       )}
+
+      <AdminModal
+        isOpen={provisionModalOpen}
+        onClose={() => setProvisionModalOpen(false)}
+        title="Provision Admin / Staff Profile"
+      >
+        <form onSubmit={handleProvisionAdmin} className="space-y-3 text-xs">
+          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-[11px] text-emerald-900 dark:text-emerald-200">
+            Creates or upgrades the matching <code>public.profiles</code> and{' '}
+            <code>public.employees</code> rows without duplicates. The account must already exist
+            and be email-confirmed in Supabase Authentication.
+          </div>
+          <input
+            required
+            type="email"
+            placeholder="Confirmed Auth Email *"
+            value={provisionForm.email}
+            onChange={e => setProvisionForm(s => ({ ...s, email: e.target.value }))}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              placeholder="Full Name"
+              value={provisionForm.name}
+              onChange={e => setProvisionForm(s => ({ ...s, name: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            />
+            <input
+              placeholder="Phone"
+              value={provisionForm.phone}
+              onChange={e => setProvisionForm(s => ({ ...s, phone: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={provisionForm.role}
+              onChange={e =>
+                setProvisionForm(s => ({
+                  ...s,
+                  role: e.target.value as typeof provisionForm.role,
+                }))
+              }
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            >
+              <option value="super_admin" disabled={!canManageSuperAdmins}>
+                Super Admin
+              </option>
+              <option value="operations_admin">Operations Admin</option>
+              <option value="warehouse_staff">Warehouse Staff</option>
+              <option value="agricultural_expert">Agricultural Expert</option>
+              <option value="delivery_partner">Delivery Partner</option>
+            </select>
+            <input
+              placeholder="Department (e.g. Operations)"
+              value={provisionForm.department}
+              onChange={e => setProvisionForm(s => ({ ...s, department: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+            />
+          </div>
+          <input
+            placeholder="Role Title (optional)"
+            value={provisionForm.roleTitle}
+            onChange={e => setProvisionForm(s => ({ ...s, roleTitle: e.target.value }))}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-900/60 bg-white dark:bg-[#09120E]"
+          />
+          <div className="flex justify-end pt-2">
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#104D35] text-white font-bold">
+              Provision Authorized Profile
+            </button>
+          </div>
+        </form>
+      </AdminModal>
 
       <AdminModal isOpen={empModalOpen} onClose={() => setEmpModalOpen(false)} title="Add Staff Record">
         <form onSubmit={handleAddEmployee} className="space-y-3 text-xs">

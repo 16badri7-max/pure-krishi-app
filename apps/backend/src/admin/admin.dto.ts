@@ -114,3 +114,37 @@ export class UpdateUserRoleDto {
   @IsIn(['active', 'pending', 'suspended'])
   status?: string;
 }
+
+export class ProvisionStaffProfileDto {
+  @IsString()
+  email!: string;
+
+  @IsIn([
+    'super_admin',
+    'operations_admin',
+    'warehouse_staff',
+    'agricultural_expert',
+    'delivery_partner',
+  ])
+  role!: 'super_admin' | 'operations_admin' | 'warehouse_staff' | 'agricultural_expert' | 'delivery_partner';
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  department?: string;
+
+  @IsOptional()
+  @IsString()
+  roleTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  warehouseId?: string;
+}

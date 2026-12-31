@@ -236,8 +236,8 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_caller_role TEXT := private.current_active_role();
-  v_is_service  BOOLEAN := current_setting('role', TRUE) IN ('service_role', 'postgres');
+  v_caller_role TEXT := COALESCE(private.current_active_role(), '');
+  v_is_service  BOOLEAN := COALESCE(current_setting('role', TRUE), '') IN ('service_role', 'postgres');
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NOT v_is_service

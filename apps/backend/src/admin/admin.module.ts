@@ -23,6 +23,7 @@ import {
   AdjustInventoryDto,
   CancelRefundOrderDto,
   CreateProductBatchDto,
+  ProvisionStaffProfileDto,
   SetMarketplacePermissionDto,
   UpdateCustomerStatusDto,
   UpdateOrderStatusDto,
@@ -65,7 +66,7 @@ export class AdminService {
     await client.from('audit_logs').insert({
       user_id: actor.userId || null,
       actor_name: actor.name || 'Admin Operator',
-      actor_role: actor.role || 'operations_admin',
+      actor_role: actor.role || 'unknown',
       action,
       entity_type: entityType,
       entity_id: entityId,
@@ -631,6 +632,39 @@ export class AdminService {
     return data;
   }
 
+  async provisionStaffProfile(body: ProvisionStaffProfileDto, actor: any) {
+    const cleanEmail = String(body.email || '').trim().toLowerCase();
+    const allowedRoles = [
+      'super_admin',
+      'operations_admin',
+      'warehouse_staff',
+      'agricultural_expert',
+      'delivery_partner',
+    ];
+    if (!cleanEmail) {
+      throw new BadRequestException('Email is required to provision a staff profile');
+    }
+    if (!allowedRoles.includes(body.role)) {
+      throw new BadRequestException(`Invalid admin role: ${body.role}`);
+    }
+    if (body.role === 'super_admin' && actor.role !== 'super_admin') {
+      throw new ForbiddenException('Only Super Admin can provision Super Admin accounts');
+    }
+
+    const client = this.requireClient(actor.sbToken);
+    const { data, error } = await client.rpc('admin_provision_staff_profile', {
+      p_email: cleanEmail,
+      p_role: body.role,
+      p_name: body.name?.trim() || null,
+      p_phone: body.phone?.trim() || null,
+      p_department: body.department?.trim() || 'Operations',
+      p_role_title: body.roleTitle?.trim() || null,
+      p_warehouse_id: body.warehouseId || null,
+    });
+    if (error) throw new BadRequestException(error.message);
+    return data;
+  }
+
   async getAuditLogs(sbToken?: string, limit = 150) {
     const client = this.supabaseService.getClientForUser(sbToken);
     if (!client) return [];
@@ -880,6 +914,12 @@ export class AdminController {
     @Req() req: any,
   ) {
     return this.adminService.updateUserRoleAndStatus(id, body, req.user);
+  }
+
+  @Roles('super_admin', 'operations_admin')
+  @Post('users/provision')
+  provisionStaffProfile(@Body() body: ProvisionStaffProfileDto, @Req() req: any) {
+    return this.adminService.provisionStaffProfile(body, req.user);
   }
 
   @Roles('super_admin', 'operations_admin')

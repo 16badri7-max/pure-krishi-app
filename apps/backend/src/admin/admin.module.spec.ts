@@ -338,4 +338,54 @@ describe('Pure Krishi Admin Server-Side RBAC & Service', () => {
     });
     expect(created.payment_status).toBe('Pending');
   });
+
+  it('enforces RBAC on provisionStaffProfile and blocks operations_admin from provisioning super_admin', async () => {
+    const rpcMock = jest.fn().mockResolvedValue({
+      data: { id: 'uid-staff', email: 'staff@purekrishi.org', role: 'warehouse_staff', status: 'active' },
+      error: null,
+    });
+    const service = new AdminService({
+      getClientForUser: jest.fn().mockReturnValue({ rpc: rpcMock }),
+    } as any);
+
+    await expect(
+      service.provisionStaffProfile(
+        { email: 'bad@purekrishi.org', role: 'super_admin' },
+        { userId: 'ops-1', role: 'operations_admin', sbToken: 'tok' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.provisionStaffProfile(
+        { email: 'bad@purekrishi.org', role: 'customer' as any },
+        { userId: 'sa-1', role: 'super_admin', sbToken: 'tok' },
+      ),
+    ).rejects.toThrow('Invalid admin role');
+
+    const res = await service.provisionStaffProfile(
+      {
+        email: '  Staff@PureKrishi.org ',
+        role: 'warehouse_staff',
+        name: 'Anil Deshmukh',
+        department: 'Cold Chain',
+      },
+      { userId: 'ops-1', role: 'operations_admin', sbToken: 'tok' },
+    );
+
+    expect(rpcMock).toHaveBeenCalledWith('admin_provision_staff_profile', {
+      p_email: 'staff@purekrishi.org',
+      p_role: 'warehouse_staff',
+      p_name: 'Anil Deshmukh',
+      p_phone: null,
+      p_department: 'Cold Chain',
+      p_role_title: null,
+      p_warehouse_id: null,
+    });
+    expect(res).toEqual({
+      id: 'uid-staff',
+      email: 'staff@purekrishi.org',
+      role: 'warehouse_staff',
+      status: 'active',
+    });
+  });
 });
