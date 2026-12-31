@@ -165,8 +165,11 @@ export const CustomerApp: React.FC = () => {
     <div
       className="min-h-screen text-[#17231C] flex flex-col relative overflow-x-hidden"
       style={{
-        background:
-          'radial-gradient(circle at 10% 12%, rgba(167, 219, 146, 0.35) 0%, transparent 38%), radial-gradient(circle at 92% 14%, rgba(167, 219, 146, 0.32) 0%, transparent 36%), radial-gradient(circle at 50% 100%, rgba(187, 228, 165, 0.38) 0%, transparent 50%), linear-gradient(180deg, #F3F8EA 0%, #FAF8EE 48%, #ECF5E4 100%)',
+        backgroundImage:
+          'linear-gradient(180deg, rgba(244, 249, 236, 0.76) 0%, rgba(250, 248, 238, 0.68) 50%, rgba(236, 245, 228, 0.74) 100%), url(/images/agri-land-bg.jpg)',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundAttachment: 'fixed',
       }}
     >
       {/* Decorative Botanical Corner Leaves (Top & Bottom) */}
