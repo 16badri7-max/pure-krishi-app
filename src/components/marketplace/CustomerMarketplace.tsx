@@ -239,7 +239,7 @@ export const CustomerMarketplace: React.FC<CustomerMarketplaceProps> = ({ onRequ
     <div className="flex flex-col md:flex-row gap-6 w-full">
       
       {/* Customer Navigation Sidebar */}
-      <aside className="w-full md:w-64 shrink-0 space-y-4 h-fit md:sticky md:top-20">
+      <aside className="w-full md:w-64 shrink-0 space-y-4 h-fit">
         <div className="bg-[#FBFDF8]/95 backdrop-blur-xs rounded-3xl p-4 border border-[#176B45]/15 shadow-[0_10px_28px_-10px_rgba(23,107,69,0.16)] space-y-4">
           {/* User Profile Greeting */}
           <div className="flex items-center gap-3 pb-3 border-b border-gray-100">
